@@ -18,6 +18,16 @@ import {
   OrderMagnetAuditEvent, InsertOrderMagnetAuditEvent,
   ContactMessage, InsertContactMessage,
   AdminContactMessageFilters,
+  // MLS types
+  MlsRegistry, InsertMlsRegistry,
+  MlsPlan, InsertMlsPlan,
+  MlsAddOn, InsertMlsAddOn,
+  Listing, InsertListing,
+  ListingOrder, InsertListingOrder,
+  ListingNote, InsertListingNote,
+  ListingAuditEvent, InsertListingAuditEvent,
+  AdminListingFilters,
+  // Table definitions
   proRequestsTable,
   providersTable,
   auditEventsTable,
@@ -28,6 +38,13 @@ import {
   orderMagnetShipmentsTable,
   orderMagnetAuditEventsTable,
   contactMessagesTable,
+  mlsRegistryTable,
+  mlsPlansTable,
+  mlsAddOnsTable,
+  listingsTable,
+  listingOrdersTable,
+  listingNotesTable,
+  listingAuditEventsTable,
   COLLECTIONS,
   timestampToDate 
 } from "@shared/schema";
@@ -160,6 +177,57 @@ export interface IStorage {
   getContactMessage(id: string): Promise<ContactMessage | undefined>;
   getContactMessages(filters: AdminContactMessageFilters): Promise<{ items: ContactMessage[]; total: number; page: number; pageSize: number }>;
   updateContactMessageStatus(id: string, status: 'new' | 'read' | 'replied'): Promise<ContactMessage | undefined>;
+
+  // MLS Registry methods
+  createMlsRegistry(registry: InsertMlsRegistry): Promise<MlsRegistry>;
+  getMlsRegistry(id: string): Promise<MlsRegistry | undefined>;
+  getMlsRegistryByMlsId(mlsId: string): Promise<MlsRegistry | undefined>;
+  getAllMlsRegistries(): Promise<MlsRegistry[]>;
+  getActiveMlsRegistries(): Promise<MlsRegistry[]>;
+  getMlsRegistriesByZip(zip: string): Promise<MlsRegistry[]>;
+  getMlsRegistriesByState(state: string): Promise<MlsRegistry[]>;
+  updateMlsRegistry(id: string, data: Partial<MlsRegistry>): Promise<MlsRegistry | undefined>;
+
+  // MLS Plans methods
+  createMlsPlan(plan: InsertMlsPlan): Promise<MlsPlan>;
+  getMlsPlan(id: string): Promise<MlsPlan | undefined>;
+  getMlsPlansByMlsId(mlsId: string): Promise<MlsPlan[]>;
+  getActiveMlsPlansByMlsId(mlsId: string): Promise<MlsPlan[]>;
+  updateMlsPlan(id: string, data: Partial<MlsPlan>): Promise<MlsPlan | undefined>;
+
+  // MLS Add-ons methods
+  createMlsAddOn(addOn: InsertMlsAddOn): Promise<MlsAddOn>;
+  getMlsAddOn(id: string): Promise<MlsAddOn | undefined>;
+  getMlsAddOnsByMlsId(mlsId: string): Promise<MlsAddOn[]>;
+  getActiveMlsAddOnsByMlsId(mlsId: string): Promise<MlsAddOn[]>;
+  getMlsAddOnsByCategory(mlsId: string, category: string): Promise<MlsAddOn[]>;
+  updateMlsAddOn(id: string, data: Partial<MlsAddOn>): Promise<MlsAddOn | undefined>;
+
+  // Listings methods
+  createListing(listing: InsertListing): Promise<Listing>;
+  getListing(id: string): Promise<Listing | undefined>;
+  getListingsBySellerId(sellerId: string): Promise<Listing[]>;
+  getListingsByStatus(status: string): Promise<Listing[]>;
+  getListingsByMlsId(mlsId: string): Promise<Listing[]>;
+  updateListing(id: string, data: Partial<Listing>): Promise<Listing | undefined>;
+  updateListingStatus(id: string, status: string, mlsNumber?: string, publicUrl?: string): Promise<Listing | undefined>;
+  getAdminListings(filters: AdminListingFilters): Promise<{ items: Listing[]; total: number; page: number; pageSize: number }>;
+
+  // Listing Orders methods
+  createListingOrder(order: InsertListingOrder): Promise<ListingOrder>;
+  getListingOrder(id: string): Promise<ListingOrder | undefined>;
+  getListingOrdersByListingId(listingId: string): Promise<ListingOrder[]>;
+  updateListingOrderPaymentStatus(id: string, paymentStatus: string, stripePaymentRef?: string, paidAt?: Date): Promise<ListingOrder | undefined>;
+
+  // Listing Notes methods
+  createListingNote(note: InsertListingNote): Promise<ListingNote>;
+  getListingNote(id: string): Promise<ListingNote | undefined>;
+  getListingNotesByListingId(listingId: string, includeInternal?: boolean): Promise<ListingNote[]>;
+
+  // Listing Audit Events methods
+  createListingAuditEvent(auditEvent: InsertListingAuditEvent): Promise<ListingAuditEvent>;
+  getListingAuditEvent(id: string): Promise<ListingAuditEvent | undefined>;
+  getListingAuditEventsByListingId(listingId: string): Promise<ListingAuditEvent[]>;
 }
 
 export class FirebaseStorage implements IStorage {
@@ -1144,6 +1212,454 @@ export class FirebaseStorage implements IStorage {
       .where(eq(contactMessagesTable.id, id));
     
     return this.getContactMessage(id);
+  }
+
+  // MLS Registry methods
+  async createMlsRegistry(registry: InsertMlsRegistry): Promise<MlsRegistry> {
+    const id = uuidv4();
+    const now = new Date();
+    
+    const newRegistry = {
+      id,
+      ...registry,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await db.insert(mlsRegistryTable).values(newRegistry);
+    return newRegistry;
+  }
+
+  async getMlsRegistry(id: string): Promise<MlsRegistry | undefined> {
+    const result = await db.select().from(mlsRegistryTable)
+      .where(eq(mlsRegistryTable.id, id))
+      .limit(1);
+    return result[0];
+  }
+
+  async getMlsRegistryByMlsId(mlsId: string): Promise<MlsRegistry | undefined> {
+    const result = await db.select().from(mlsRegistryTable)
+      .where(eq(mlsRegistryTable.mlsId, mlsId))
+      .limit(1);
+    return result[0];
+  }
+
+  async getAllMlsRegistries(): Promise<MlsRegistry[]> {
+    const result = await db.select().from(mlsRegistryTable)
+      .orderBy(asc(mlsRegistryTable.name));
+    return result;
+  }
+
+  async getActiveMlsRegistries(): Promise<MlsRegistry[]> {
+    const result = await db.select().from(mlsRegistryTable)
+      .where(eq(mlsRegistryTable.isActive, true))
+      .orderBy(asc(mlsRegistryTable.name));
+    return result;
+  }
+
+  async getMlsRegistriesByZip(zip: string): Promise<MlsRegistry[]> {
+    const result = await db.select().from(mlsRegistryTable)
+      .where(and(
+        eq(mlsRegistryTable.isActive, true),
+        sql`${mlsRegistryTable.zips} @> ${JSON.stringify([zip])}`
+      ));
+    return result;
+  }
+
+  async getMlsRegistriesByState(state: string): Promise<MlsRegistry[]> {
+    const result = await db.select().from(mlsRegistryTable)
+      .where(and(
+        eq(mlsRegistryTable.isActive, true),
+        sql`${mlsRegistryTable.states} @> ${JSON.stringify([state])}`
+      ));
+    return result;
+  }
+
+  async updateMlsRegistry(id: string, data: Partial<MlsRegistry>): Promise<MlsRegistry | undefined> {
+    await db.update(mlsRegistryTable)
+      .set({
+        ...data,
+        updatedAt: new Date()
+      })
+      .where(eq(mlsRegistryTable.id, id));
+    
+    return this.getMlsRegistry(id);
+  }
+
+  // MLS Plans methods
+  async createMlsPlan(plan: InsertMlsPlan): Promise<MlsPlan> {
+    const id = uuidv4();
+    const now = new Date();
+    
+    const newPlan = {
+      id,
+      ...plan,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await db.insert(mlsPlansTable).values(newPlan);
+    return newPlan;
+  }
+
+  async getMlsPlan(id: string): Promise<MlsPlan | undefined> {
+    const result = await db.select().from(mlsPlansTable)
+      .where(eq(mlsPlansTable.id, id))
+      .limit(1);
+    return result[0];
+  }
+
+  async getMlsPlansByMlsId(mlsId: string): Promise<MlsPlan[]> {
+    const result = await db.select().from(mlsPlansTable)
+      .where(eq(mlsPlansTable.mlsId, mlsId))
+      .orderBy(asc(mlsPlansTable.name));
+    return result;
+  }
+
+  async getActiveMlsPlansByMlsId(mlsId: string): Promise<MlsPlan[]> {
+    const result = await db.select().from(mlsPlansTable)
+      .where(and(
+        eq(mlsPlansTable.mlsId, mlsId),
+        eq(mlsPlansTable.isActive, true)
+      ))
+      .orderBy(asc(mlsPlansTable.name));
+    return result;
+  }
+
+  async updateMlsPlan(id: string, data: Partial<MlsPlan>): Promise<MlsPlan | undefined> {
+    await db.update(mlsPlansTable)
+      .set({
+        ...data,
+        updatedAt: new Date()
+      })
+      .where(eq(mlsPlansTable.id, id));
+    
+    return this.getMlsPlan(id);
+  }
+
+  // MLS Add-ons methods
+  async createMlsAddOn(addOn: InsertMlsAddOn): Promise<MlsAddOn> {
+    const id = uuidv4();
+    const now = new Date();
+    
+    const newAddOn = {
+      id,
+      ...addOn,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await db.insert(mlsAddOnsTable).values(newAddOn);
+    return newAddOn;
+  }
+
+  async getMlsAddOn(id: string): Promise<MlsAddOn | undefined> {
+    const result = await db.select().from(mlsAddOnsTable)
+      .where(eq(mlsAddOnsTable.id, id))
+      .limit(1);
+    return result[0];
+  }
+
+  async getMlsAddOnsByMlsId(mlsId: string): Promise<MlsAddOn[]> {
+    const result = await db.select().from(mlsAddOnsTable)
+      .where(eq(mlsAddOnsTable.mlsId, mlsId))
+      .orderBy(asc(mlsAddOnsTable.name));
+    return result;
+  }
+
+  async getActiveMlsAddOnsByMlsId(mlsId: string): Promise<MlsAddOn[]> {
+    const result = await db.select().from(mlsAddOnsTable)
+      .where(and(
+        eq(mlsAddOnsTable.mlsId, mlsId),
+        eq(mlsAddOnsTable.isActive, true)
+      ))
+      .orderBy(asc(mlsAddOnsTable.name));
+    return result;
+  }
+
+  async getMlsAddOnsByCategory(mlsId: string, category: string): Promise<MlsAddOn[]> {
+    const result = await db.select().from(mlsAddOnsTable)
+      .where(and(
+        eq(mlsAddOnsTable.mlsId, mlsId),
+        eq(mlsAddOnsTable.category, category),
+        eq(mlsAddOnsTable.isActive, true)
+      ))
+      .orderBy(asc(mlsAddOnsTable.name));
+    return result;
+  }
+
+  async updateMlsAddOn(id: string, data: Partial<MlsAddOn>): Promise<MlsAddOn | undefined> {
+    await db.update(mlsAddOnsTable)
+      .set({
+        ...data,
+        updatedAt: new Date()
+      })
+      .where(eq(mlsAddOnsTable.id, id));
+    
+    return this.getMlsAddOn(id);
+  }
+
+  // Listings methods
+  async createListing(listing: InsertListing): Promise<Listing> {
+    const id = uuidv4();
+    const now = new Date();
+    
+    const newListing = {
+      id,
+      ...listing,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await db.insert(listingsTable).values(newListing);
+    return newListing;
+  }
+
+  async getListing(id: string): Promise<Listing | undefined> {
+    const result = await db.select().from(listingsTable)
+      .where(eq(listingsTable.id, id))
+      .limit(1);
+    return result[0];
+  }
+
+  async getListingsBySellerId(sellerId: string): Promise<Listing[]> {
+    const result = await db.select().from(listingsTable)
+      .where(eq(listingsTable.sellerId, sellerId))
+      .orderBy(desc(listingsTable.createdAt));
+    return result;
+  }
+
+  async getListingsByStatus(status: string): Promise<Listing[]> {
+    const result = await db.select().from(listingsTable)
+      .where(eq(listingsTable.status, status))
+      .orderBy(desc(listingsTable.createdAt));
+    return result;
+  }
+
+  async getListingsByMlsId(mlsId: string): Promise<Listing[]> {
+    const result = await db.select().from(listingsTable)
+      .where(eq(listingsTable.mlsId, mlsId))
+      .orderBy(desc(listingsTable.createdAt));
+    return result;
+  }
+
+  async updateListing(id: string, data: Partial<Listing>): Promise<Listing | undefined> {
+    await db.update(listingsTable)
+      .set({
+        ...data,
+        updatedAt: new Date()
+      })
+      .where(eq(listingsTable.id, id));
+    
+    return this.getListing(id);
+  }
+
+  async updateListingStatus(id: string, status: string, mlsNumber?: string, publicUrl?: string): Promise<Listing | undefined> {
+    const updateData: any = {
+      status,
+      updatedAt: new Date()
+    };
+    
+    if (mlsNumber) updateData.mlsNumber = mlsNumber;
+    if (publicUrl) updateData.publicUrl = publicUrl;
+
+    await db.update(listingsTable)
+      .set(updateData)
+      .where(eq(listingsTable.id, id));
+    
+    return this.getListing(id);
+  }
+
+  async getAdminListings(filters: AdminListingFilters): Promise<{ items: Listing[]; total: number; page: number; pageSize: number }> {
+    const { status, mlsId, state, zip, propertyType, priceMin, priceMax, dateFrom, dateTo, q, page, pageSize, sortBy, sortDir } = filters;
+
+    // Build where conditions
+    const conditions = [];
+    
+    if (status && status.length > 0) {
+      conditions.push(inArray(listingsTable.status, status));
+    }
+    
+    if (mlsId) {
+      conditions.push(eq(listingsTable.mlsId, mlsId));
+    }
+
+    if (state) {
+      conditions.push(eq(listingsTable.state, state));
+    }
+
+    if (zip) {
+      conditions.push(eq(listingsTable.zip, zip));
+    }
+
+    if (propertyType) {
+      conditions.push(eq(listingsTable.propertyType, propertyType));
+    }
+
+    if (priceMin) {
+      conditions.push(sql`${listingsTable.listPrice} >= ${priceMin}`);
+    }
+
+    if (priceMax) {
+      conditions.push(sql`${listingsTable.listPrice} <= ${priceMax}`);
+    }
+    
+    if (q) {
+      conditions.push(
+        or(
+          like(listingsTable.sellerName, `%${q}%`),
+          like(listingsTable.sellerEmail, `%${q}%`),
+          like(listingsTable.addressLine1, `%${q}%`),
+          like(listingsTable.city, `%${q}%`),
+          like(listingsTable.mlsNumber, `%${q}%`)
+        )
+      );
+    }
+    
+    if (dateFrom) {
+      conditions.push(sql`${listingsTable.createdAt} >= ${new Date(dateFrom)}`);
+    }
+    
+    if (dateTo) {
+      conditions.push(sql`${listingsTable.createdAt} <= ${new Date(dateTo)}`);
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    // Get total count
+    const totalResult = await db.select({ count: sql`count(*)`.mapWith(Number) })
+      .from(listingsTable)
+      .where(whereClause);
+    const total = totalResult[0]?.count || 0;
+
+    // Get paginated results
+    const offset = (page - 1) * pageSize;
+    const orderByClause = sortDir === 'asc' 
+      ? asc(listingsTable[sortBy]) 
+      : desc(listingsTable[sortBy]);
+
+    const items = await db.select().from(listingsTable)
+      .where(whereClause)
+      .orderBy(orderByClause)
+      .limit(pageSize)
+      .offset(offset);
+
+    return {
+      items,
+      total,
+      page,
+      pageSize
+    };
+  }
+
+  // Listing Orders methods
+  async createListingOrder(order: InsertListingOrder): Promise<ListingOrder> {
+    const id = uuidv4();
+    const now = new Date();
+    
+    const newOrder = {
+      id,
+      ...order,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await db.insert(listingOrdersTable).values(newOrder);
+    return newOrder;
+  }
+
+  async getListingOrder(id: string): Promise<ListingOrder | undefined> {
+    const result = await db.select().from(listingOrdersTable)
+      .where(eq(listingOrdersTable.id, id))
+      .limit(1);
+    return result[0];
+  }
+
+  async getListingOrdersByListingId(listingId: string): Promise<ListingOrder[]> {
+    const result = await db.select().from(listingOrdersTable)
+      .where(eq(listingOrdersTable.listingId, listingId))
+      .orderBy(desc(listingOrdersTable.createdAt));
+    return result;
+  }
+
+  async updateListingOrderPaymentStatus(id: string, paymentStatus: string, stripePaymentRef?: string, paidAt?: Date): Promise<ListingOrder | undefined> {
+    const updateData: any = {
+      paymentStatus,
+      updatedAt: new Date()
+    };
+    
+    if (stripePaymentRef) updateData.stripePaymentRef = stripePaymentRef;
+    if (paidAt) updateData.paidAt = paidAt;
+
+    await db.update(listingOrdersTable)
+      .set(updateData)
+      .where(eq(listingOrdersTable.id, id));
+    
+    return this.getListingOrder(id);
+  }
+
+  // Listing Notes methods
+  async createListingNote(note: InsertListingNote): Promise<ListingNote> {
+    const id = uuidv4();
+    const now = new Date();
+    
+    const newNote = {
+      id,
+      ...note,
+      createdAt: now,
+    };
+
+    await db.insert(listingNotesTable).values(newNote);
+    return newNote;
+  }
+
+  async getListingNote(id: string): Promise<ListingNote | undefined> {
+    const result = await db.select().from(listingNotesTable)
+      .where(eq(listingNotesTable.id, id))
+      .limit(1);
+    return result[0];
+  }
+
+  async getListingNotesByListingId(listingId: string, includeInternal: boolean = true): Promise<ListingNote[]> {
+    const conditions = [eq(listingNotesTable.listingId, listingId)];
+    
+    if (!includeInternal) {
+      conditions.push(eq(listingNotesTable.isInternal, false));
+    }
+
+    const result = await db.select().from(listingNotesTable)
+      .where(and(...conditions))
+      .orderBy(desc(listingNotesTable.createdAt));
+    return result;
+  }
+
+  // Listing Audit Events methods
+  async createListingAuditEvent(auditEvent: InsertListingAuditEvent): Promise<ListingAuditEvent> {
+    const id = uuidv4();
+    const now = new Date();
+    
+    const newAuditEvent = {
+      id,
+      ...auditEvent,
+      createdAt: now,
+    };
+
+    await db.insert(listingAuditEventsTable).values(newAuditEvent);
+    return newAuditEvent;
+  }
+
+  async getListingAuditEvent(id: string): Promise<ListingAuditEvent | undefined> {
+    const result = await db.select().from(listingAuditEventsTable)
+      .where(eq(listingAuditEventsTable.id, id))
+      .limit(1);
+    return result[0];
+  }
+
+  async getListingAuditEventsByListingId(listingId: string): Promise<ListingAuditEvent[]> {
+    const result = await db.select().from(listingAuditEventsTable)
+      .where(eq(listingAuditEventsTable.listingId, listingId))
+      .orderBy(desc(listingAuditEventsTable.createdAt));
+    return result;
   }
 }
 
