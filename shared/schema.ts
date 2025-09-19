@@ -724,3 +724,350 @@ export type UpdateOrderMagnetBatchStatusRequest = z.infer<typeof updateOrderMagn
 export type ActivateItemRequest = z.infer<typeof activateItemSchema>;
 export type ResendEmailRequest = z.infer<typeof resendEmailSchema>;
 export type AdminOrderMagnetFilters = z.infer<typeof adminOrderMagnetFiltersSchema>;
+
+// =====================================================
+// FLAT-FEE MLS SYSTEM SCHEMAS
+// =====================================================
+
+// MLS Registry table - per-MLS configuration and rules
+export const mlsRegistryTable = pgTable("mls_registry", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  mlsId: varchar("mls_id", { length: 50 }).notNull().unique(), // External MLS identifier
+  name: varchar("name", { length: 255 }).notNull(),
+  states: jsonb("states").$type<string[]>().notNull().default([]),
+  zips: jsonb("zips").$type<string[]>().notNull().default([]),
+  baseFee: numeric("base_fee", { precision: 10, scale: 2, mode: 'number' }).notNull(),
+  listingPeriodMin: integer("listing_period_min").notNull().default(1), // months
+  listingPeriodMax: integer("listing_period_max").notNull().default(12), // months
+  photoLimitMin: integer("photo_limit_min").notNull().default(1),
+  photoLimitMax: integer("photo_limit_max").notNull().default(50),
+  remarksRulesRef: text("remarks_rules_ref"), // URL or reference to content rules
+  domResetRulesRef: text("dom_reset_rules_ref"), // Days on market reset rules
+  showingVendors: jsonb("showing_vendors").$type<string[]>().notNull().default([]), // ShowingTime, BrokerBay, etc.
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// MLS Plans table - plans associated with each MLS
+export const mlsPlansTable = pgTable("mls_plans", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  mlsId: varchar("mls_id", { length: 50 }).notNull(), // FK to mls_registry.mls_id
+  name: varchar("name", { length: 255 }).notNull(),
+  description: text("description"),
+  price: numeric("price", { precision: 10, scale: 2, mode: 'number' }).notNull(),
+  features: jsonb("features").$type<string[]>().notNull().default([]),
+  isDefault: boolean("is_default").notNull().default(false),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// MLS Add-ons table - add-ons associated with each MLS
+export const mlsAddOnsTable = pgTable("mls_addons", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  mlsId: varchar("mls_id", { length: 50 }).notNull(), // FK to mls_registry.mls_id
+  name: varchar("name", { length: 255 }).notNull(),
+  description: text("description"),
+  price: numeric("price", { precision: 10, scale: 2, mode: 'number' }).notNull(),
+  category: varchar("category", { length: 50 }).notNull(), // listing_help, showing_management, yard_sign, etc.
+  settings: jsonb("settings").$type<Record<string, any>>().notNull().default({}), // Config for the add-on
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// Main Listings table - comprehensive property listing data
+export const listingsTable = pgTable("listings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sellerId: varchar("seller_id", { length: 255 }).notNull(), // User who created listing
+  mlsId: varchar("mls_id", { length: 50 }).notNull(), // FK to mls_registry.mls_id
+  
+  // Address and location
+  addressLine1: varchar("address_line_1", { length: 255 }).notNull(),
+  addressLine2: varchar("address_line_2", { length: 255 }),
+  city: varchar("city", { length: 100 }).notNull(),
+  state: varchar("state", { length: 50 }).notNull(),
+  zip: varchar("zip", { length: 10 }).notNull(),
+  latitude: numeric("latitude", { precision: 10, scale: 7, mode: 'number' }),
+  longitude: numeric("longitude", { precision: 10, scale: 7, mode: 'number' }),
+  
+  // Property details
+  propertyType: varchar("property_type", { length: 50 }).notNull(), // single_family, condo, etc.
+  beds: integer("beds"),
+  baths: numeric("baths", { precision: 3, scale: 1, mode: 'number' }),
+  squareFootage: integer("square_footage"),
+  lotSize: numeric("lot_size", { precision: 10, scale: 2, mode: 'number' }),
+  yearBuilt: integer("year_built"),
+  
+  // Pricing and terms
+  listPrice: numeric("list_price", { precision: 12, scale: 2, mode: 'number' }).notNull(),
+  buyerAgentCommissionPct: numeric("buyer_agent_commission_pct", { precision: 5, scale: 2, mode: 'number' }),
+  concessions: text("concessions"),
+  financingAccepted: jsonb("financing_accepted").$type<string[]>().notNull().default([]),
+  
+  // Listing content
+  publicRemarks: text("public_remarks"),
+  privateAgentRemarks: text("private_agent_remarks"),
+  showingInstructions: text("showing_instructions"),
+  
+  // HOA and school info
+  hoaFee: numeric("hoa_fee", { precision: 10, scale: 2, mode: 'number' }),
+  hoaName: varchar("hoa_name", { length: 255 }),
+  schoolDistrict: varchar("school_district", { length: 255 }),
+  
+  // Media
+  photos: jsonb("photos").$type<string[]>().notNull().default([]), // URLs
+  virtualTourUrl: varchar("virtual_tour_url", { length: 500 }),
+  
+  // Documents
+  disclosures: jsonb("disclosures").$type<string[]>().notNull().default([]), // URLs
+  listingAgreement: varchar("listing_agreement", { length: 500 }), // URL
+  
+  // Listing terms
+  listingStart: timestamp("listing_start"),
+  listingEnd: timestamp("listing_end"),
+  
+  // Status and workflow
+  status: varchar("status", { length: 30 }).notNull().default('new'),
+  // new, needs_info, approved, submitted_to_mls, live, changes_pending, canceled, withdrawn
+  
+  // MLS integration
+  mlsNumber: varchar("mls_number", { length: 50 }),
+  publicUrl: varchar("public_url", { length: 500 }),
+  
+  // Seller contact
+  sellerName: varchar("seller_name", { length: 255 }).notNull(),
+  sellerEmail: varchar("seller_email", { length: 255 }).notNull(),
+  sellerPhone: varchar("seller_phone", { length: 50 }),
+  
+  // Attestations and compliance
+  ownershipAttested: boolean("ownership_attested").notNull().default(false),
+  fairHousingAttested: boolean("fair_housing_attested").notNull().default(false),
+  leadPaintDisclosure: boolean("lead_paint_disclosure"), // Required for pre-1978
+  
+  // Showing management
+  showingVendor: varchar("showing_vendor", { length: 100 }), // Selected platform
+  showingContactMethod: varchar("showing_contact_method", { length: 50 }), // direct, platform
+  
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// Listing Orders table - payment and plan selection
+export const listingOrdersTable = pgTable("listing_orders", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  listingId: varchar("listing_id", { length: 255 }).notNull(),
+  
+  // Order items (plan + add-ons)
+  planId: varchar("plan_id", { length: 255 }).notNull(),
+  addOnIds: jsonb("addon_ids").$type<string[]>().notNull().default([]),
+  
+  // Pricing breakdown
+  planPrice: numeric("plan_price", { precision: 10, scale: 2, mode: 'number' }).notNull(),
+  addOnsPrice: numeric("addons_price", { precision: 10, scale: 2, mode: 'number' }).notNull().default('0'),
+  subtotal: numeric("subtotal", { precision: 10, scale: 2, mode: 'number' }).notNull(),
+  tax: numeric("tax", { precision: 10, scale: 2, mode: 'number' }).notNull().default('0'),
+  total: numeric("total", { precision: 10, scale: 2, mode: 'number' }).notNull(),
+  
+  // Payment processing
+  paymentStatus: varchar("payment_status", { length: 20 }).notNull().default('unpaid'),
+  paymentProvider: varchar("payment_provider", { length: 20 }).notNull().default('stripe'),
+  stripePaymentRef: varchar("stripe_payment_ref", { length: 255 }),
+  paidAt: timestamp("paid_at"),
+  
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// Listing Notes table - internal notes for listings
+export const listingNotesTable = pgTable("listing_notes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  listingId: varchar("listing_id", { length: 255 }).notNull(),
+  author: varchar("author", { length: 100 }).notNull().default('admin'),
+  message: text("message").notNull(),
+  isInternal: boolean("is_internal").notNull().default(true), // vs. visible to seller
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// Listing Audit Events table - comprehensive audit trail
+export const listingAuditEventsTable = pgTable("listing_audit_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  listingId: varchar("listing_id", { length: 255 }).notNull(),
+  actor: varchar("actor", { length: 100 }).notNull().default('admin'),
+  type: varchar("type", { length: 50 }).notNull(),
+  // created, approved, needs_info, submitted, live, change, canceled, withdrawn, relisted
+  data: jsonb("data").$type<Record<string, any>>().notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// Insert schemas and types for MLS Registry
+export const insertMlsRegistrySchema = createInsertSchema(mlsRegistryTable).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertMlsRegistry = z.infer<typeof insertMlsRegistrySchema>;
+export type MlsRegistry = typeof mlsRegistryTable.$inferSelect;
+
+// Insert schemas and types for MLS Plans
+export const insertMlsPlanSchema = createInsertSchema(mlsPlansTable).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertMlsPlan = z.infer<typeof insertMlsPlanSchema>;
+export type MlsPlan = typeof mlsPlansTable.$inferSelect;
+
+// Insert schemas and types for MLS Add-ons
+export const insertMlsAddOnSchema = createInsertSchema(mlsAddOnsTable).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertMlsAddOn = z.infer<typeof insertMlsAddOnSchema>;
+export type MlsAddOn = typeof mlsAddOnsTable.$inferSelect;
+
+// Insert schemas and types for Listings
+export const insertListingSchema = createInsertSchema(listingsTable).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertListing = z.infer<typeof insertListingSchema>;
+export type Listing = typeof listingsTable.$inferSelect;
+
+// Insert schemas and types for Listing Orders
+export const insertListingOrderSchema = createInsertSchema(listingOrdersTable).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertListingOrder = z.infer<typeof insertListingOrderSchema>;
+export type ListingOrder = typeof listingOrdersTable.$inferSelect;
+
+// Insert schemas and types for Listing Notes
+export const insertListingNoteSchema = createInsertSchema(listingNotesTable).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertListingNote = z.infer<typeof insertListingNoteSchema>;
+export type ListingNote = typeof listingNotesTable.$inferSelect;
+
+// Insert schemas and types for Listing Audit Events
+export const insertListingAuditEventSchema = createInsertSchema(listingAuditEventsTable).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertListingAuditEvent = z.infer<typeof insertListingAuditEventSchema>;
+export type ListingAuditEvent = typeof listingAuditEventsTable.$inferSelect;
+
+// API request schemas for MLS system
+
+// Create listing schema (seller intake)
+export const createListingSchema = z.object({
+  // Required property details
+  addressLine1: z.string().min(1, "Address is required"),
+  addressLine2: z.string().optional(),
+  city: z.string().min(1, "City is required"),
+  state: z.string().min(2, "State is required").max(50),
+  zip: z.string().regex(/^\d{5}(-\d{4})?$/, "Invalid ZIP code"),
+  
+  propertyType: z.enum(['single_family', 'condo', 'townhouse', 'multi_family', 'vacant_land', 'commercial', 'other']),
+  beds: z.number().min(0).optional(),
+  baths: z.number().min(0).optional(),
+  squareFootage: z.number().min(1).optional(),
+  lotSize: z.number().min(0).optional(),
+  yearBuilt: z.number().min(1800).max(new Date().getFullYear()).optional(),
+  
+  // Pricing
+  listPrice: z.number().min(1, "List price is required"),
+  buyerAgentCommissionPct: z.number().min(0).max(10).optional(),
+  concessions: z.string().optional(),
+  financingAccepted: z.array(z.string()).default([]),
+  
+  // Content
+  publicRemarks: z.string().max(2000, "Public remarks must be 2000 characters or less").optional(),
+  privateAgentRemarks: z.string().max(1000, "Private remarks must be 1000 characters or less").optional(),
+  showingInstructions: z.string().max(500, "Showing instructions must be 500 characters or less").optional(),
+  
+  // Optional details
+  hoaFee: z.number().min(0).optional(),
+  hoaName: z.string().max(255).optional(),
+  schoolDistrict: z.string().max(255).optional(),
+  virtualTourUrl: z.string().url().optional(),
+  
+  // Listing terms
+  listingPeriodMonths: z.number().min(1).max(12).default(6),
+  
+  // Seller info
+  sellerName: z.string().min(1, "Seller name is required"),
+  sellerEmail: z.string().email("Valid email required"),
+  sellerPhone: z.string().min(1, "Phone number required"),
+  
+  // Attestations
+  ownershipAttested: z.boolean().refine(val => val === true, "Must attest to ownership"),
+  fairHousingAttested: z.boolean().refine(val => val === true, "Must agree to fair housing compliance"),
+  leadPaintDisclosure: z.boolean().optional(),
+  
+  // Showing preferences
+  showingVendor: z.string().optional(),
+  showingContactMethod: z.enum(['direct', 'platform']).default('direct'),
+});
+
+// Create listing order schema (plan + add-ons selection)
+export const createListingOrderSchema = z.object({
+  listingId: z.string().min(1, "Listing ID is required"),
+  planId: z.string().min(1, "Plan selection is required"),
+  addOnIds: z.array(z.string()).default([]),
+});
+
+// Admin update listing status schema
+export const updateListingStatusSchema = z.object({
+  status: z.enum(['new', 'needs_info', 'approved', 'submitted_to_mls', 'live', 'changes_pending', 'canceled', 'withdrawn']),
+  mlsNumber: z.string().optional(),
+  publicUrl: z.string().url().optional(),
+  notes: z.string().optional(),
+});
+
+// Create listing note schema
+export const createListingNoteSchema = z.object({
+  message: z.string().min(1).max(2000),
+  isInternal: z.boolean().default(true),
+});
+
+// Admin listing filters schema
+export const adminListingFiltersSchema = z.object({
+  status: z.array(z.enum(['new', 'needs_info', 'approved', 'submitted_to_mls', 'live', 'changes_pending', 'canceled', 'withdrawn'])).optional(),
+  mlsId: z.string().optional(),
+  state: z.string().optional(),
+  zip: z.string().optional(),
+  propertyType: z.string().optional(),
+  priceMin: z.number().min(0).optional(),
+  priceMax: z.number().min(0).optional(),
+  dateFrom: z.string().optional(), // ISO date string
+  dateTo: z.string().optional(), // ISO date string
+  q: z.string().optional(), // Search query
+  page: z.number().min(1).default(1),
+  pageSize: z.number().min(1).max(100).default(25),
+  sortBy: z.enum(['createdAt', 'updatedAt', 'listPrice', 'status']).default('createdAt'),
+  sortDir: z.enum(['asc', 'desc']).default('desc'),
+});
+
+// Change order schema (price/photo/remarks updates)
+export const listingChangeOrderSchema = z.object({
+  listPrice: z.number().min(1).optional(),
+  publicRemarks: z.string().max(2000).optional(),
+  privateAgentRemarks: z.string().max(1000).optional(),
+  photos: z.array(z.string()).optional(), // New photo URLs
+  showingInstructions: z.string().max(500).optional(),
+  reason: z.string().min(1, "Change reason is required"),
+});
+
+// Type exports for MLS API
+export type CreateListingRequest = z.infer<typeof createListingSchema>;
+export type CreateListingOrderRequest = z.infer<typeof createListingOrderSchema>;
+export type UpdateListingStatusRequest = z.infer<typeof updateListingStatusSchema>;
+export type CreateListingNoteRequest = z.infer<typeof createListingNoteSchema>;
+export type AdminListingFilters = z.infer<typeof adminListingFiltersSchema>;
+export type ListingChangeOrderRequest = z.infer<typeof listingChangeOrderSchema>;
