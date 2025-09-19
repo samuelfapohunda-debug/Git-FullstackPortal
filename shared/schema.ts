@@ -1031,6 +1031,17 @@ export const listingDocumentUploadSchema = z.object({
   description: z.string().max(500).optional(),
 });
 
+// Admin listing update schema
+export const adminListingUpdateSchema = z.object({
+  status: z.enum(['new', 'needs_info', 'approved', 'submitted_to_mls', 'live', 'changes_pending', 'canceled', 'withdrawn']).optional(),
+  adminNotes: z.string().max(1000).optional(),
+});
+
+// MLS packet request schema
+export const mlsPacketRequestSchema = z.object({
+  format: z.enum(['json', 'csv']).default('json'),
+});
+
 // Admin update listing status schema
 export const updateListingStatusSchema = z.object({
   status: z.enum(['new', 'needs_info', 'approved', 'submitted_to_mls', 'live', 'changes_pending', 'canceled', 'withdrawn']),

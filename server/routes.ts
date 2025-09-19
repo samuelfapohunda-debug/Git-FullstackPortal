@@ -4,7 +4,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { authenticateAdmin, authenticateAgent, authenticateProAdmin } from "./middleware/auth";
 import { sendUserConfirmationEmail, sendAdminAlertEmail, sendStatusUpdateEmail } from "./lib/email";
-import { insertMagnetBatchSchema, insertBatchSchema, setupActivateSchema, setupPreviewSchema, taskCompleteSchema, agentLoginSchema, checkoutSchema, leadsSchema, smsOptInSchema, smsVerifySchema, createProRequestSchema, updateProRequestStatusSchema, adminProRequestFiltersSchema, createNoteSchema, insertOrderMagnetOrderSchema, insertOrderMagnetItemSchema, insertOrderMagnetBatchSchema, insertOrderMagnetShipmentSchema, insertOrderMagnetAuditEventSchema, createListingSchema, createListingOrderSchema, listingDocumentUploadSchema } from "../shared/schema";
+import { insertMagnetBatchSchema, insertBatchSchema, setupActivateSchema, setupPreviewSchema, taskCompleteSchema, agentLoginSchema, checkoutSchema, leadsSchema, smsOptInSchema, smsVerifySchema, createProRequestSchema, updateProRequestStatusSchema, adminProRequestFiltersSchema, createNoteSchema, insertOrderMagnetOrderSchema, insertOrderMagnetItemSchema, insertOrderMagnetBatchSchema, insertOrderMagnetShipmentSchema, insertOrderMagnetAuditEventSchema, createListingSchema, createListingOrderSchema, listingDocumentUploadSchema, adminListingFiltersSchema, adminListingUpdateSchema, mlsPacketRequestSchema } from "../shared/schema";
 import { nanoid } from "nanoid";
 import { v4 as uuidv4 } from "uuid";
 import QRCode from "qrcode";
@@ -73,6 +73,15 @@ const proRequestLimiter = rateLimit({
   windowMs: 10 * 60 * 1000, // 10 minutes
   max: 10, // Limit pro request submissions to 10 per IP per 10 minutes
   message: { error: "Too many pro requests, please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Admin API limiter for admin dashboard operations
+const adminApiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 200, // Higher limit for admin operations
+  message: { error: "Too many admin requests, please try again later." },
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -2259,6 +2268,302 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       console.error('Error updating contact message status:', error);
       return res.status(500).json({ message: 'Failed to update contact message status' });
+    }
+  });
+
+  // MLS Admin Dashboard routes
+  
+  // GET /api/admin/mls/listings - Get all MLS listings with filtering
+  app.get("/api/admin/mls/listings", adminApiLimiter, authenticateProAdmin, async (req, res) => {
+    try {
+      await createAuditLog(req, '/api/admin/mls/listings');
+      
+      // Validate query parameters using comprehensive filters
+      const validation = adminListingFiltersSchema.safeParse({
+        status: req.query.status ? (req.query.status as string).split(',') : undefined,
+        mlsId: req.query.mlsId as string,
+        state: req.query.state as string,
+        zip: req.query.zip as string,
+        propertyType: req.query.propertyType as string,
+        priceMin: req.query.priceMin ? parseFloat(req.query.priceMin as string) : undefined,
+        priceMax: req.query.priceMax ? parseFloat(req.query.priceMax as string) : undefined,
+        dateFrom: req.query.dateFrom as string,
+        dateTo: req.query.dateTo as string,
+        q: req.query.q as string,
+        page: req.query.page ? parseInt(req.query.page as string) : undefined,
+        pageSize: req.query.pageSize ? parseInt(req.query.pageSize as string) : undefined,
+        sortBy: req.query.sortBy as string,
+        sortDir: req.query.sortDir as string
+      });
+      
+      if (!validation.success) {
+        return res.status(400).json({ 
+          error: "Invalid query parameters",
+          details: validation.error.issues 
+        });
+      }
+      
+      const filters = validation.data;
+      const offset = (filters.page - 1) * filters.pageSize;
+      
+      // Get paginated listings with comprehensive filtering using the storage interface
+      const result = await storage.getAdminListings(filters);
+      
+      res.json({
+        listings: result.items,
+        pagination: {
+          page: result.page,
+          pageSize: result.pageSize,
+          total: result.total,
+          totalPages: Math.ceil(result.total / result.pageSize),
+          hasNext: result.page < Math.ceil(result.total / result.pageSize),
+          hasPrev: result.page > 1
+        },
+        filters: filters
+      });
+    } catch (error: any) {
+      return handleError(error, 'admin/mls listings', res);
+    }
+  });
+
+  // PATCH /api/admin/mls/listings/:id - Update listing status and details (admin only)
+  app.patch("/api/admin/mls/listings/:id", adminApiLimiter, authenticateProAdmin, async (req, res) => {
+    try {
+      await createAuditLog(req, '/api/admin/mls/listings/:id');
+      const { id } = req.params;
+      
+      // Validate request body
+      const validation = adminListingUpdateSchema.safeParse(req.body);
+      if (!validation.success) {
+        return res.status(400).json({ 
+          error: "Invalid request data",
+          details: validation.error.issues 
+        });
+      }
+      
+      const { status, adminNotes } = validation.data;
+      
+      // Get current listing
+      const listing = await storage.getListing(id);
+      if (!listing) {
+        return res.status(404).json({ error: "Listing not found" });
+      }
+      
+      // Validate status if provided
+      const validStatuses = ['new', 'needs_info', 'approved', 'submitted_to_mls', 'live', 'changes_pending', 'canceled', 'withdrawn'];
+      if (status && !validStatuses.includes(status)) {
+        return res.status(400).json({ error: "Invalid status" });
+      }
+      
+      // Update the listing
+      const updatedListing = await storage.updateListing(id, {
+        ...(status && { status }),
+        ...(adminNotes && { adminNotes })
+      });
+      
+      // Create audit event for status change
+      if (status && status !== listing.status) {
+        await storage.createListingAuditEvent({
+          listingId: id,
+          type: 'status_changed',
+          actor: 'admin',
+          data: { 
+            oldStatus: listing.status, 
+            newStatus: status,
+            adminNotes: adminNotes || null
+          }
+        });
+      }
+      
+      // Create note if admin notes provided
+      if (adminNotes) {
+        await storage.createListingNote({
+          listingId: id,
+          content: adminNotes,
+          isInternal: true,
+          noteType: 'admin'
+        });
+        
+        // Create audit event for admin notes if no status change
+        if (!status || status === listing.status) {
+          await storage.createListingAuditEvent({
+            listingId: id,
+            type: 'note_added',
+            actor: 'admin',
+            data: { noteType: 'admin', noteLength: adminNotes.length }
+          });
+        }
+      }
+      
+      res.json({
+        success: true,
+        listing: updatedListing,
+        message: `Listing ${status ? 'status updated' : 'updated'} successfully`
+      });
+    } catch (error: any) {
+      return handleError(error, 'admin/mls listings update', res);
+    }
+  });
+
+  // POST /api/admin/mls/listings/:id/packet - Generate MLS packet for broker submission
+  app.post("/api/admin/mls/listings/:id/packet", adminApiLimiter, authenticateProAdmin, async (req, res) => {
+    try {
+      await createAuditLog(req, '/api/admin/mls/listings/:id/packet');
+      const { id } = req.params;
+      
+      // Validate request body
+      const validation = mlsPacketRequestSchema.safeParse(req.body);
+      if (!validation.success) {
+        return res.status(400).json({ 
+          error: "Invalid request data",
+          details: validation.error.issues 
+        });
+      }
+      
+      const { format } = validation.data;
+      
+      // Get listing with full details
+      const listing = await storage.getListing(id);
+      if (!listing) {
+        return res.status(404).json({ error: "Listing not found" });
+      }
+      
+      // Get associated order details
+      const order = await storage.getListingOrder(listing.id);
+      if (!order) {
+        return res.status(400).json({ error: "No order found for this listing" });
+      }
+      
+      // Get MLS registry info
+      const mlsRegistry = await storage.getMlsRegistry(listing.mlsId);
+      if (!mlsRegistry) {
+        return res.status(400).json({ error: "MLS registry not found" });
+      }
+      
+      // Get plan and add-on details
+      const [plan, addOns] = await Promise.all([
+        storage.getMlsPlan(order.planId),
+        Promise.all(order.addOnIds.map(id => storage.getMlsAddOn(id)))
+      ]);
+      
+      // Generate packet data
+      const packetData = {
+        listingId: listing.id,
+        sellerId: listing.sellerId,
+        mlsRegistry: {
+          id: mlsRegistry.id,
+          name: mlsRegistry.name,
+          region: mlsRegistry.region
+        },
+        plan: plan ? {
+          id: plan.id,
+          name: plan.name,
+          price: plan.price,
+          features: plan.features
+        } : null,
+        addOns: addOns.filter(a => a).map(a => ({
+          id: a!.id,
+          name: a!.name,
+          price: a!.price,
+          category: a!.category
+        })),
+        propertyDetails: {
+          address: listing.address,
+          listPrice: listing.listPrice,
+          propertyType: listing.propertyType,
+          bedrooms: listing.bedrooms,
+          bathrooms: listing.bathrooms,
+          squareFootage: listing.squareFootage
+        },
+        order: {
+          id: order.id,
+          planPrice: order.planPrice,
+          addOnPrice: order.addOnPrice,
+          totalAmount: order.totalAmount,
+          paymentStatus: order.paymentStatus
+        },
+        generatedAt: new Date().toISOString(),
+        format
+      };
+      
+      // Create audit event
+      await storage.createListingAuditEvent({
+        listingId: id,
+        type: 'packet_generated',
+        actor: 'admin',
+        data: { format, packetId: nanoid(12) }
+      });
+      
+      // Return appropriate format
+      if (format === 'csv') {
+        // Basic CSV export (simplified for demo)
+        const csvData = [
+          ['Field', 'Value'],
+          ['Listing ID', listing.id],
+          ['Seller ID', listing.sellerId],
+          ['MLS', mlsRegistry.name],
+          ['Address', listing.address || ''],
+          ['List Price', listing.listPrice?.toString() || ''],
+          ['Plan', plan?.name || ''],
+          ['Total Amount', order.totalAmount.toString()]
+        ];
+        
+        res.setHeader('Content-Type', 'text/csv');
+        res.setHeader('Content-Disposition', `attachment; filename="mls-packet-${id}.csv"`);
+        res.send(csvData.map(row => row.join(',')).join('\n'));
+      } else {
+        res.json({
+          success: true,
+          packet: packetData,
+          downloadUrl: null
+        });
+      }
+    } catch (error: any) {
+      return handleError(error, 'admin/mls packet', res);
+    }
+  });
+
+  // GET /api/admin/mls/registry - Get MLS registry management data
+  app.get("/api/admin/mls/registry", adminApiLimiter, authenticateProAdmin, async (req, res) => {
+    try {
+      await createAuditLog(req, '/api/admin/mls/registry');
+      // Get all MLS registries with their plans and add-ons
+      const registries = await storage.getAllMlsRegistries();
+      
+      // Get plans and add-ons for each registry
+      const registriesWithDetails = await Promise.all(
+        registries.map(async (registry) => {
+          const [plans, addOns] = await Promise.all([
+            storage.getMlsPlansByMlsId(registry.id),
+            storage.getMlsAddOnsByMlsId(registry.id)
+          ]);
+          
+          return {
+            ...registry,
+            plansCount: plans.length,
+            addOnsCount: addOns.length,
+            activePlansCount: plans.filter(p => p.isActive).length,
+            activeAddOnsCount: addOns.filter(a => a.isActive).length
+          };
+        })
+      );
+      
+      // Get some basic statistics
+      const stats = {
+        totalRegistries: registries.length,
+        activeRegistries: registries.filter(r => r.isActive).length,
+        totalListings: await storage.getListingsCount({}),
+        recentListings: await storage.getListingsCount({ 
+          createdSince: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+        })
+      };
+      
+      res.json({
+        registries: registriesWithDetails,
+        statistics: stats
+      });
+    } catch (error: any) {
+      return handleError(error, 'admin/mls registry', res);
     }
   });
 
