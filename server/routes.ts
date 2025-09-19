@@ -4,7 +4,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { authenticateAdmin, authenticateAgent, authenticateProAdmin } from "./middleware/auth";
 import { sendUserConfirmationEmail, sendAdminAlertEmail, sendStatusUpdateEmail } from "./lib/email";
-import { insertMagnetBatchSchema, insertBatchSchema, setupActivateSchema, setupPreviewSchema, taskCompleteSchema, agentLoginSchema, checkoutSchema, leadsSchema, smsOptInSchema, smsVerifySchema, createProRequestSchema, updateProRequestStatusSchema, adminProRequestFiltersSchema, createNoteSchema, insertOrderMagnetOrderSchema, insertOrderMagnetItemSchema, insertOrderMagnetBatchSchema, insertOrderMagnetShipmentSchema, insertOrderMagnetAuditEventSchema } from "../shared/schema";
+import { insertMagnetBatchSchema, insertBatchSchema, setupActivateSchema, setupPreviewSchema, taskCompleteSchema, agentLoginSchema, checkoutSchema, leadsSchema, smsOptInSchema, smsVerifySchema, createProRequestSchema, updateProRequestStatusSchema, adminProRequestFiltersSchema, createNoteSchema, insertOrderMagnetOrderSchema, insertOrderMagnetItemSchema, insertOrderMagnetBatchSchema, insertOrderMagnetShipmentSchema, insertOrderMagnetAuditEventSchema, createListingSchema, createListingOrderSchema, listingDocumentUploadSchema } from "../shared/schema";
 import { nanoid } from "nanoid";
 import { v4 as uuidv4 } from "uuid";
 import QRCode from "qrcode";
@@ -1840,6 +1840,276 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true, message: "Reminder processing triggered" });
     } catch (error: any) {
       return handleError(error, 'admin/trigger-reminders', res);
+    }
+  });
+
+  // MLS API Endpoints
+  
+  // GET /api/mls/config?zip= - Get MLS options and pricing for a ZIP code
+  app.get("/api/mls/config", publicApiLimiter, async (req, res) => {
+    try {
+      await createAuditLog(req, '/api/mls/config');
+      
+      const { zip } = req.query;
+      
+      if (!zip || typeof zip !== 'string') {
+        return res.status(400).json({ error: "ZIP code is required" });
+      }
+      
+      // Validate ZIP code format
+      if (!/^\d{5}(-\d{4})?$/.test(zip)) {
+        return res.status(400).json({ error: "Invalid ZIP code format" });
+      }
+      
+      // Get MLS registries that serve this ZIP code
+      const mlsRegistries = await storage.getMlsRegistriesByZip(zip);
+      
+      if (mlsRegistries.length === 0) {
+        return res.json({
+          available: false,
+          message: "MLS services are not currently available in your area. We're working to expand coverage."
+        });
+      }
+      
+      // Get plans and add-ons for the primary MLS registry
+      const primaryMls = mlsRegistries[0];
+      const [plans, addOns] = await Promise.all([
+        storage.getActiveMlsPlansByMlsId(primaryMls.id),
+        storage.getActiveMlsAddOnsByMlsId(primaryMls.id)
+      ]);
+      
+      res.json({
+        available: true,
+        mls: {
+          id: primaryMls.id,
+          name: primaryMls.name,
+          description: primaryMls.description,
+          region: primaryMls.region,
+          submissionType: primaryMls.submissionType
+        },
+        plans,
+        addOns,
+        groupedAddOns: addOns.reduce((groups, addOn) => {
+          const category = addOn.category || 'other';
+          if (!groups[category]) groups[category] = [];
+          groups[category].push(addOn);
+          return groups;
+        }, {} as Record<string, any[]>)
+      });
+    } catch (error: any) {
+      return handleError(error, 'mls/config', res);
+    }
+  });
+
+  // POST /api/mls/listings - Create a new listing (seller intake)
+  app.post("/api/mls/listings", publicApiLimiter, async (req, res) => {
+    try {
+      await createAuditLog(req, '/api/mls/listings');
+      
+      const validatedData = createListingSchema.parse(req.body);
+      
+      // Get MLS registry for this ZIP code
+      const mlsRegistries = await storage.getMlsRegistriesByZip(validatedData.zip);
+      if (mlsRegistries.length === 0) {
+        return res.status(400).json({ error: "MLS services are not available in your area" });
+      }
+      
+      const primaryMls = mlsRegistries[0];
+      
+      // Generate a unique seller ID (could be email-based or new system)
+      const sellerId = `seller_${nanoid(12)}`;
+      
+      // Create the listing
+      const listing = await storage.createListing({
+        ...validatedData,
+        sellerId,
+        mlsId: primaryMls.id,
+        status: 'draft', // Initial status
+      });
+      
+      // Create initial audit event
+      await storage.createListingAuditEvent({
+        listingId: listing.id,
+        type: 'listing_created',
+        actor: 'seller',
+        data: { sellerId, mlsId: primaryMls.id }
+      });
+      
+      res.status(201).json({
+        listingId: listing.id,
+        sellerId: listing.sellerId,
+        status: listing.status,
+        mlsName: primaryMls.name,
+        nextStep: 'plan_selection'
+      });
+    } catch (error: any) {
+      return handleError(error, 'mls/listings create', res);
+    }
+  });
+
+  // POST /api/mls/listings/:id/checkout - Create Stripe checkout session for MLS plans
+  app.post("/api/mls/listings/:id/checkout", publicApiLimiter, async (req, res) => {
+    try {
+      const { id } = req.params;
+      await createAuditLog(req, '/api/mls/listings/:id/checkout');
+      
+      const validatedData = createListingOrderSchema.parse(req.body);
+      const { planId, addOnIds } = validatedData;
+      
+      // Get the listing
+      const listing = await storage.getListing(id);
+      if (!listing) {
+        return res.status(404).json({ error: "Listing not found" });
+      }
+      
+      // Check for duplicate add-on IDs
+      const uniqueAddOnIds = [...new Set(addOnIds)];
+      if (uniqueAddOnIds.length !== addOnIds.length) {
+        return res.status(400).json({ error: "Duplicate add-ons are not allowed" });
+      }
+
+      // Get plan and add-ons to calculate total
+      const [plan, addOns] = await Promise.all([
+        storage.getMlsPlan(planId),
+        Promise.all(addOnIds.map(id => storage.getMlsAddOn(id)))
+      ]);
+      
+      if (!plan) {
+        return res.status(400).json({ error: "Selected plan not found" });
+      }
+      
+      if (addOns.some(a => !a)) {
+        return res.status(400).json({ error: "One or more selected add-ons not found" });
+      }
+
+      // CRITICAL SECURITY: Validate that plan belongs to the same MLS as the listing
+      if (plan.mlsId !== listing.mlsId) {
+        return res.status(400).json({ error: "Selected plan is not available for this MLS" });
+      }
+
+      // Validate that plan is active
+      if (!plan.isActive) {
+        return res.status(400).json({ error: "Selected plan is no longer available" });
+      }
+
+      // CRITICAL SECURITY: Validate that all add-ons belong to the same MLS as the listing and are active
+      for (const addOn of addOns) {
+        if (addOn!.mlsId !== listing.mlsId) {
+          return res.status(400).json({ error: "One or more selected add-ons are not available for this MLS" });
+        }
+        if (!addOn!.isActive) {
+          return res.status(400).json({ error: "One or more selected add-ons are no longer available" });
+        }
+      }
+      
+      // Calculate total cost
+      const planCost = plan.price;
+      const addOnCost = addOns.reduce((sum, addOn) => sum + (addOn?.price || 0), 0);
+      const totalAmount = planCost + addOnCost;
+      
+      // Create the listing order record
+      const order = await storage.createListingOrder({
+        listingId: id,
+        planId,
+        addOnIds,
+        planPrice: planCost,
+        addOnPrice: addOnCost,
+        totalAmount,
+        paymentStatus: 'pending'
+      });
+      
+      // Get base URL for redirect URLs
+      const baseUrl = req.headers.origin || `${req.protocol}://${req.get('host')}` || 'http://localhost:5000';
+      
+      // Create Stripe checkout session (temporary placeholder implementation)
+      const session = await stripe.checkout.sessions.create({
+        payment_method_types: ['card'],
+        line_items: [
+          {
+            price_data: {
+              currency: 'usd',
+              product_data: {
+                name: `MLS Listing Package: ${plan.name}`,
+                description: `Flat-fee MLS listing with selected add-ons`,
+              },
+              unit_amount: totalAmount * 100, // Convert to cents
+            },
+            quantity: 1,
+          },
+        ],
+        mode: 'payment',
+        success_url: `${baseUrl}/mls/success?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${baseUrl}/mls/checkout?listing_id=${id}&canceled=true`,
+        metadata: {
+          listingId: id,
+          orderId: order.id,
+          planId,
+          addOnIds: addOnIds.join(','),
+        },
+      });
+      
+      // Create audit event
+      await storage.createListingAuditEvent({
+        listingId: id,
+        type: 'checkout_initiated',
+        actor: 'seller',
+        data: { orderId: order.id, planId, addOnIds, totalAmount }
+      });
+      
+      res.json({
+        sessionId: session.id,
+        checkoutUrl: session.url,
+        orderId: order.id,
+        totalAmount
+      });
+    } catch (error: any) {
+      return handleError(error, 'mls/listings checkout', res);
+    }
+  });
+
+  // POST /api/mls/listings/:id/docs - Upload documents for listing
+  app.post("/api/mls/listings/:id/docs", publicApiLimiter, async (req, res) => {
+    try {
+      const { id } = req.params;
+      await createAuditLog(req, '/api/mls/listings/:id/docs');
+      
+      // Validate input data with Zod schema
+      const validatedData = listingDocumentUploadSchema.parse(req.body);
+      const { documentType, fileName, fileSize, mimeType, description } = validatedData;
+      
+      // Get the listing
+      const listing = await storage.getListing(id);
+      if (!listing) {
+        return res.status(404).json({ error: "Listing not found" });
+      }
+      
+      // Create a note to track document upload
+      await storage.createListingNote({
+        listingId: id,
+        content: `Document uploaded: ${fileName} (${documentType})${description ? ` - ${description}` : ''}`,
+        isInternal: false,
+        noteType: 'document'
+      });
+      
+      // Create domain audit event for document upload
+      await storage.createListingAuditEvent({
+        listingId: id,
+        type: 'document_uploaded',
+        actor: 'seller',
+        data: { documentType, fileName, fileSize, mimeType, description }
+      });
+      
+      const documentId = nanoid(12);
+      
+      res.json({
+        success: true,
+        message: "Document uploaded successfully",
+        documentId,
+        documentType,
+        fileName
+      });
+    } catch (error: any) {
+      return handleError(error, 'mls/listings docs', res);
     }
   });
 

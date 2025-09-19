@@ -1022,6 +1022,15 @@ export const createListingOrderSchema = z.object({
   addOnIds: z.array(z.string()).default([]),
 });
 
+// Listing document upload schema
+export const listingDocumentUploadSchema = z.object({
+  documentType: z.enum(['deed', 'hoa_docs', 'disclosures', 'photo', 'floor_plan', 'other']),
+  fileName: z.string().min(1, "File name is required").max(255),
+  fileSize: z.number().min(1).max(50 * 1024 * 1024), // Max 50MB
+  mimeType: z.string().optional(),
+  description: z.string().max(500).optional(),
+});
+
 // Admin update listing status schema
 export const updateListingStatusSchema = z.object({
   status: z.enum(['new', 'needs_info', 'approved', 'submitted_to_mls', 'live', 'changes_pending', 'canceled', 'withdrawn']),
