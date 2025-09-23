@@ -13,9 +13,10 @@ import path from "path";
 import fs from "fs";
 import { getClimateZone, generateCoreSchedule, buildInitialSchedule, type Household as ClimateHousehold } from "./lib/climate";
 import { sendWelcomeEmail, sendOrderConfirmationEmail, sendContactFormEmails } from "./lib/mail";
+import { sendMlsOrderNotification } from "./emailService";
 import jwt from "jsonwebtoken";
 import { createRequire } from 'module';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import morgan from 'morgan';
 
 // Initialize Stripe - temporarily commented out to debug import issue
@@ -49,32 +50,36 @@ const publicApiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 100, // Limit each IP to 100 requests per windowMs
   message: { error: "Too many requests, please try again later." },
-  standardHeaders: true,
+  standardHeaders: 'draft-7', // Use draft-7 headers for proxy compatibility
   legacyHeaders: false,
+  keyGenerator: ipKeyGenerator, // Use official helper for proper IPv6 support
 });
 
 const authApiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 5, // Limit login attempts
   message: { error: "Too many login attempts, please try again later." },
-  standardHeaders: true,
+  standardHeaders: 'draft-7', // Use draft-7 headers for proxy compatibility
   legacyHeaders: false,
+  keyGenerator: ipKeyGenerator, // Use official helper for proper IPv6 support
 });
 
 const smsApiLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
   max: 3, // Limit SMS requests
   message: { error: "Too many SMS requests, please try again in a minute." },
-  standardHeaders: true,
+  standardHeaders: 'draft-7', // Use draft-7 headers for proxy compatibility
   legacyHeaders: false,
+  keyGenerator: ipKeyGenerator, // Use official helper for proper IPv6 support
 });
 
 const proRequestLimiter = rateLimit({
   windowMs: 10 * 60 * 1000, // 10 minutes
   max: 10, // Limit pro request submissions to 10 per IP per 10 minutes
   message: { error: "Too many pro requests, please try again later." },
-  standardHeaders: true,
+  standardHeaders: 'draft-7', // Use draft-7 headers for proxy compatibility
   legacyHeaders: false,
+  keyGenerator: ipKeyGenerator, // Use official helper for proper IPv6 support
 });
 
 // Admin API limiter for admin dashboard operations
@@ -82,8 +87,9 @@ const adminApiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 200, // Higher limit for admin operations
   message: { error: "Too many admin requests, please try again later." },
-  standardHeaders: true,
+  standardHeaders: 'draft-7', // Use draft-7 headers for proxy compatibility
   legacyHeaders: false,
+  keyGenerator: ipKeyGenerator, // Use official helper for proper IPv6 support
 });
 
 // Audit logging helper
@@ -1543,8 +1549,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       });
 
-      // TODO: Send confirmation email to customer
-      // TODO: Send notification email to admin
+      // Send notification email to support@upkeepqr.com
+      try {
+        const emailSuccess = await sendMlsOrderNotification({
+          id: mlsOrder.id,
+          plan: validatedData.plan,
+          price: mlsOrder.priceCents,
+          status: mlsOrder.status,
+          address: validatedData.street + (validatedData.unit ? ` ${validatedData.unit}` : ''),
+          city: validatedData.city,
+          state: validatedData.state,
+          zip: validatedData.zip,
+          property_type: 'Not specified', // Could be added to schema later
+          bedrooms: 'Not specified',
+          bathrooms: 'Not specified', 
+          square_feet: 'Not specified',
+          customer_name: 'Not provided', // Could be added to schema later
+          customer_email: validatedData.email,
+          customer_phone: validatedData.phone,
+          created_at: mlsOrder.createdAt,
+          notes: validatedData.notes || ''
+        });
+        
+        if (emailSuccess) {
+          console.log(`✅ MLS order notification sent for order ${mlsOrder.id}`);
+        } else {
+          console.error(`❌ Failed to send MLS order notification for order ${mlsOrder.id}`);
+        }
+      } catch (emailError) {
+        console.error('Email notification error:', emailError);
+        // Don't fail the order creation if email fails
+      }
+
+      // TODO: Send confirmation email to customer (future enhancement)
 
       res.status(201).json({
         success: true,
