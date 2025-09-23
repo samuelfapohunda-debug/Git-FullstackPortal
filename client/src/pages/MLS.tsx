@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Search, MapPin, DollarSign, Clock, CheckCircle, ExternalLink, ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -37,7 +38,6 @@ const PLANS = {
     price: 99,
     description: "Perfect for most sellers",
     popular: true,
-    stripeUrl: "https://buy.stripe.com/test_8x25kFgOY03Pbpn7dPgIo04",
     features: [
       "MLS listing for 6 months",
       "Photos & description",
@@ -49,7 +49,6 @@ const PLANS = {
     price: 299,
     description: "Enhanced marketing package",
     popular: false,
-    stripeUrl: "https://buy.stripe.com/test_9B68wR9mw3g19hfbu5gIo05",
     features: [
       "Everything in Basic",
       "Professional photography",
@@ -62,7 +61,6 @@ const PLANS = {
     price: 999,
     description: "Complete marketing solution", 
     popular: false,
-    stripeUrl: "https://buy.stripe.com/test_14A7sN0Q06sdgJH9lXgIo06",
     features: [
       "Everything in Premium",
       "Yard sign & post",
@@ -73,8 +71,6 @@ const PLANS = {
 };
 
 export default function MLS() {
-  const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
-  const [showForm, setShowForm] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { toast } = useToast();
 
@@ -95,23 +91,6 @@ export default function MLS() {
     }
   });
 
-  const handlePlanSelect = (planKey: string) => {
-    const plan = PLANS[planKey as keyof typeof PLANS];
-    
-    // Open Stripe payment link in new tab
-    window.open(plan.stripeUrl, '_blank');
-    
-    // Show intake form with selected plan
-    setSelectedPlan(planKey);
-    form.setValue('plan', planKey as any);
-    setShowForm(true);
-    
-    // Scroll to form
-    setTimeout(() => {
-      document.getElementById('intake-form')?.scrollIntoView({ behavior: 'smooth' });
-    }, 100);
-  };
-
   const onSubmit = async (data: IntakeFormData) => {
     setIsSubmitting(true);
     try {
@@ -121,8 +100,6 @@ export default function MLS() {
         description: "We've saved your details; after payment we'll email next steps.",
       });
       form.reset();
-      setShowForm(false);
-      setSelectedPlan(null);
     } catch (error: any) {
       toast({
         title: "Error",
@@ -170,193 +147,195 @@ export default function MLS() {
                     </li>
                   ))}
                 </ul>
-                <Button 
-                  className="w-full" 
-                  onClick={() => handlePlanSelect(key)}
-                  data-testid={`button-get-started-${key}`}
-                >
-                  Get Started
-                  <ExternalLink className="h-4 w-4 ml-2" />
-                </Button>
-                <noscript>
-                  <a 
-                    href={plan.stripeUrl} 
-                    target="_blank" 
-                    rel="noopener noreferrer"
-                    className="block mt-2 text-center text-sm text-blue-600 hover:underline"
-                  >
-                    Pay with Stripe
-                  </a>
-                </noscript>
               </CardContent>
             </Card>
           ))}
         </div>
 
-        {/* Intake Form */}
-        {showForm && selectedPlan && (
-          <Card id="intake-form" className="mb-16" data-testid="card-intake-form">
-            <CardHeader>
-              <CardTitle>Property Details - {PLANS[selectedPlan as keyof typeof PLANS].name}</CardTitle>
-              <CardDescription>
-                Please provide your property details. We'll save this information and contact you after payment.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-                {/* Address Fields */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <Label htmlFor="street">Street Address *</Label>
-                    <Input
-                      id="street"
-                      {...form.register('street')}
-                      placeholder="123 Main St"
-                      data-testid="input-street"
-                    />
-                    {form.formState.errors.street && (
-                      <p className="text-red-500 text-sm mt-1">{form.formState.errors.street.message}</p>
-                    )}
-                  </div>
-                  <div>
-                    <Label htmlFor="unit">Unit/Apt (Optional)</Label>
-                    <Input
-                      id="unit"
-                      {...form.register('unit')}
-                      placeholder="Apt 2B"
-                      data-testid="input-unit"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div>
-                    <Label htmlFor="city">City *</Label>
-                    <Input
-                      id="city"
-                      {...form.register('city')}
-                      placeholder="San Francisco"
-                      data-testid="input-city"
-                    />
-                    {form.formState.errors.city && (
-                      <p className="text-red-500 text-sm mt-1">{form.formState.errors.city.message}</p>
-                    )}
-                  </div>
-                  <div>
-                    <Label htmlFor="state">State *</Label>
-                    <Input
-                      id="state"
-                      {...form.register('state')}
-                      placeholder="CA"
-                      maxLength={2}
-                      data-testid="input-state"
-                    />
-                    {form.formState.errors.state && (
-                      <p className="text-red-500 text-sm mt-1">{form.formState.errors.state.message}</p>
-                    )}
-                  </div>
-                  <div>
-                    <Label htmlFor="zip">ZIP Code *</Label>
-                    <Input
-                      id="zip"
-                      {...form.register('zip')}
-                      placeholder="94102"
-                      maxLength={5}
-                      data-testid="input-zip"
-                    />
-                    {form.formState.errors.zip && (
-                      <p className="text-red-500 text-sm mt-1">{form.formState.errors.zip.message}</p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Contact Fields */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <Label htmlFor="email">Email Address *</Label>
-                    <Input
-                      id="email"
-                      type="email"
-                      {...form.register('email')}
-                      placeholder="john@example.com"
-                      data-testid="input-email"
-                    />
-                    {form.formState.errors.email && (
-                      <p className="text-red-500 text-sm mt-1">{form.formState.errors.email.message}</p>
-                    )}
-                  </div>
-                  <div>
-                    <Label htmlFor="phone">Phone Number *</Label>
-                    <Input
-                      id="phone"
-                      {...form.register('phone')}
-                      placeholder="(555) 123-4567"
-                      data-testid="input-phone"
-                    />
-                    {form.formState.errors.phone && (
-                      <p className="text-red-500 text-sm mt-1">{form.formState.errors.phone.message}</p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Photos and Notes */}
-                <div>
-                  <Label htmlFor="photosLinks">Photo Links (Optional)</Label>
-                  <Input
-                    id="photosLinks"
-                    {...form.register('photosLinks')}
-                    placeholder="https://example.com/photo1.jpg, https://example.com/photo2.jpg"
-                    data-testid="input-photos"
-                  />
-                  <p className="text-sm text-muted-foreground mt-1">
-                    Provide comma-separated URLs to your property photos
-                  </p>
-                </div>
-
-                <div>
-                  <Label htmlFor="notes">Additional Notes (Optional)</Label>
-                  <Textarea
-                    id="notes"
-                    {...form.register('notes')}
-                    placeholder="Any special requirements or information about your property..."
-                    rows={3}
-                    data-testid="textarea-notes"
-                  />
-                </div>
-
-                {/* Consent */}
-                <div className="flex items-start space-x-2">
-                  <Checkbox
-                    id="consentTerms"
-                    checked={form.watch('consentTerms')}
-                    onCheckedChange={(checked) => form.setValue('consentTerms', !!checked)}
-                    data-testid="checkbox-consent"
-                  />
-                  <div>
-                    <Label htmlFor="consentTerms" className="text-sm font-normal">
-                      I agree to the terms and conditions and
-                      <Button variant="link" className="h-auto p-0 ml-1 text-sm" type="button">
-                        Listing Service Agreement preview
-                      </Button>
-                    </Label>
-                    {form.formState.errors.consentTerms && (
-                      <p className="text-red-500 text-sm mt-1">{form.formState.errors.consentTerms.message}</p>
-                    )}
-                  </div>
-                </div>
-
-                <Button 
-                  type="submit" 
-                  disabled={isSubmitting}
-                  className="w-full"
-                  data-testid="button-save-info"
+        {/* Property Details Form */}
+        <Card id="intake-form" className="mb-16" data-testid="card-intake-form">
+          <CardHeader>
+            <CardTitle>Property Details - Premium Listing</CardTitle>
+            <CardDescription>
+              Please provide your property details. We'll save this information and contact you after payment.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+              {/* Plan Selection */}
+              <div>
+                <Label htmlFor="plan">Select Listing Plan *</Label>
+                <Select
+                  value={form.watch('plan')}
+                  onValueChange={(value) => form.setValue('plan', value as any)}
+                  data-testid="select-plan"
                 >
-                  {isSubmitting ? 'Saving...' : 'Save Info'}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
-        )}
+                  <SelectTrigger>
+                    <SelectValue placeholder="Choose your listing plan" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="basic">Basic Listing - $99</SelectItem>
+                    <SelectItem value="premium">Premium Listing - $299</SelectItem>
+                    <SelectItem value="full_service">Full Service - $999</SelectItem>
+                  </SelectContent>
+                </Select>
+                {form.formState.errors.plan && (
+                  <p className="text-red-500 text-sm mt-1">{form.formState.errors.plan.message}</p>
+                )}
+              </div>
+
+              {/* Address Fields */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="street">Street Address *</Label>
+                  <Input
+                    id="street"
+                    {...form.register('street')}
+                    placeholder="123 Main St"
+                    data-testid="input-street"
+                  />
+                  {form.formState.errors.street && (
+                    <p className="text-red-500 text-sm mt-1">{form.formState.errors.street.message}</p>
+                  )}
+                </div>
+                <div>
+                  <Label htmlFor="unit">Unit/Apt (Optional)</Label>
+                  <Input
+                    id="unit"
+                    {...form.register('unit')}
+                    placeholder="Apt 2B"
+                    data-testid="input-unit"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <Label htmlFor="city">City *</Label>
+                  <Input
+                    id="city"
+                    {...form.register('city')}
+                    placeholder="San Francisco"
+                    data-testid="input-city"
+                  />
+                  {form.formState.errors.city && (
+                    <p className="text-red-500 text-sm mt-1">{form.formState.errors.city.message}</p>
+                  )}
+                </div>
+                <div>
+                  <Label htmlFor="state">State *</Label>
+                  <Input
+                    id="state"
+                    {...form.register('state')}
+                    placeholder="CA"
+                    maxLength={2}
+                    data-testid="input-state"
+                  />
+                  {form.formState.errors.state && (
+                    <p className="text-red-500 text-sm mt-1">{form.formState.errors.state.message}</p>
+                  )}
+                </div>
+                <div>
+                  <Label htmlFor="zip">ZIP Code *</Label>
+                  <Input
+                    id="zip"
+                    {...form.register('zip')}
+                    placeholder="94102"
+                    maxLength={5}
+                    data-testid="input-zip"
+                  />
+                  {form.formState.errors.zip && (
+                    <p className="text-red-500 text-sm mt-1">{form.formState.errors.zip.message}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Contact Fields */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="email">Email Address *</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    {...form.register('email')}
+                    placeholder="john@example.com"
+                    data-testid="input-email"
+                  />
+                  {form.formState.errors.email && (
+                    <p className="text-red-500 text-sm mt-1">{form.formState.errors.email.message}</p>
+                  )}
+                </div>
+                <div>
+                  <Label htmlFor="phone">Phone Number *</Label>
+                  <Input
+                    id="phone"
+                    {...form.register('phone')}
+                    placeholder="(555) 123-4567"
+                    data-testid="input-phone"
+                  />
+                  {form.formState.errors.phone && (
+                    <p className="text-red-500 text-sm mt-1">{form.formState.errors.phone.message}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Photos and Notes */}
+              <div>
+                <Label htmlFor="photosLinks">Photo Links (Optional)</Label>
+                <Input
+                  id="photosLinks"
+                  {...form.register('photosLinks')}
+                  placeholder="https://example.com/photo1.jpg, https://example.com/photo2.jpg"
+                  data-testid="input-photos"
+                />
+                <p className="text-sm text-muted-foreground mt-1">
+                  Provide comma-separated URLs to your property photos
+                </p>
+              </div>
+
+              <div>
+                <Label htmlFor="notes">Additional Notes (Optional)</Label>
+                <Textarea
+                  id="notes"
+                  {...form.register('notes')}
+                  placeholder="Any special requirements or information about your property..."
+                  rows={3}
+                  data-testid="textarea-notes"
+                />
+              </div>
+
+              {/* Consent */}
+              <div className="flex items-start space-x-2">
+                <Checkbox
+                  id="consentTerms"
+                  checked={form.watch('consentTerms')}
+                  onCheckedChange={(checked) => form.setValue('consentTerms', !!checked)}
+                  data-testid="checkbox-consent"
+                />
+                <div>
+                  <Label htmlFor="consentTerms" className="text-sm font-normal">
+                    I agree to the terms and conditions and
+                    <Button variant="link" className="h-auto p-0 ml-1 text-sm" type="button">
+                      Listing Service Agreement preview
+                    </Button>
+                  </Label>
+                  {form.formState.errors.consentTerms && (
+                    <p className="text-red-500 text-sm mt-1">{form.formState.errors.consentTerms.message}</p>
+                  )}
+                </div>
+              </div>
+
+              <Button 
+                type="submit" 
+                disabled={isSubmitting}
+                className="w-full"
+                data-testid="button-save-info"
+              >
+                {isSubmitting ? 'Saving...' : 'Save Info'}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
 
         {/* FAQ Section */}
         <FAQSection />
