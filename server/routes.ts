@@ -4,7 +4,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { authenticateAdmin, authenticateAgent, authenticateProAdmin } from "./middleware/auth";
 import { sendUserConfirmationEmail, sendAdminAlertEmail, sendStatusUpdateEmail } from "./lib/email";
-import { insertMagnetBatchSchema, insertBatchSchema, setupActivateSchema, setupPreviewSchema, taskCompleteSchema, agentLoginSchema, checkoutSchema, leadsSchema, smsOptInSchema, smsVerifySchema, createProRequestSchema, updateProRequestStatusSchema, adminProRequestFiltersSchema, createNoteSchema, insertOrderMagnetOrderSchema, insertOrderMagnetItemSchema, insertOrderMagnetBatchSchema, insertOrderMagnetShipmentSchema, insertOrderMagnetAuditEventSchema, createListingSchema, createListingOrderSchema, listingDocumentUploadSchema, adminListingFiltersSchema, adminListingUpdateSchema, mlsPacketRequestSchema, createMlsOrderSchema } from "../shared/schema";
+import { insertMagnetBatchSchema, insertBatchSchema, setupActivateSchema, setupPreviewSchema, taskCompleteSchema, agentLoginSchema, checkoutSchema, leadsSchema, smsOptInSchema, smsVerifySchema, createProRequestSchema, updateProRequestStatusSchema, adminProRequestFiltersSchema, createNoteSchema, insertOrderMagnetOrderSchema, insertOrderMagnetItemSchema, insertOrderMagnetBatchSchema, insertOrderMagnetShipmentSchema, insertOrderMagnetAuditEventSchema, createListingSchema, createListingOrderSchema, listingDocumentUploadSchema, adminListingFiltersSchema, adminListingUpdateSchema, mlsPacketRequestSchema, createMlsOrderSchema, mlsOrderFiltersSchema, updateMlsOrderStatusSchema } from "../shared/schema";
 import { nanoid } from "nanoid";
 import { v4 as uuidv4 } from "uuid";
 import QRCode from "qrcode";
@@ -2619,6 +2619,88 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error: any) {
       return handleError(error, 'admin/mls registry', res);
+    }
+  });
+
+  // GET /api/admin/mls/orders - Get all MLS orders with filtering and pagination
+  app.get("/api/admin/mls/orders", adminApiLimiter, authenticateProAdmin, async (req, res) => {
+    try {
+      await createAuditLog(req, '/api/admin/mls/orders');
+      
+      // Validate query parameters using MLS order filters
+      const validation = mlsOrderFiltersSchema.safeParse({
+        status: req.query.status ? (req.query.status as string).split(',') : undefined,
+        plan: req.query.plan ? (req.query.plan as string).split(',') : undefined,
+        city: req.query.city as string,
+        state: req.query.state as string,
+        zip: req.query.zip as string,
+        email: req.query.email as string,
+        dateFrom: req.query.dateFrom as string,
+        dateTo: req.query.dateTo as string,
+        q: req.query.q as string,
+        page: req.query.page ? parseInt(req.query.page as string) : undefined,
+        pageSize: req.query.pageSize ? parseInt(req.query.pageSize as string) : undefined,
+        sortBy: req.query.sortBy as string,
+        sortDir: req.query.sortDir as string
+      });
+      
+      if (!validation.success) {
+        return res.status(400).json({ 
+          error: "Invalid query parameters",
+          details: validation.error.issues 
+        });
+      }
+      
+      const filters = validation.data;
+      
+      // Get filtered MLS orders from storage
+      const result = await storage.getAdminMlsOrders(filters);
+      
+      res.json(result);
+    } catch (error: any) {
+      return handleError(error, 'admin/mls orders', res);
+    }
+  });
+
+  // PATCH /api/admin/mls/orders/:id/status - Update MLS order status
+  app.patch("/api/admin/mls/orders/:id/status", adminApiLimiter, authenticateProAdmin, express.json(), async (req, res) => {
+    try {
+      await createAuditLog(req, '/api/admin/mls/orders/:id/status');
+      
+      const { id } = req.params;
+      const validation = updateMlsOrderStatusSchema.safeParse(req.body);
+      
+      if (!validation.success) {
+        return res.status(400).json({ 
+          error: "Invalid request data",
+          details: validation.error.issues 
+        });
+      }
+      
+      const { status, notes } = validation.data;
+      
+      // Update MLS order status
+      const updatedOrder = await storage.updateMlsOrderStatus(id, status);
+      
+      if (!updatedOrder) {
+        return res.status(404).json({ message: 'MLS order not found' });
+      }
+      
+      // Create audit event for status change
+      await storage.createMlsAuditEvent({
+        orderId: id,
+        actor: 'admin',
+        type: 'status_change',
+        data: { 
+          previousStatus: updatedOrder.status,
+          newStatus: status,
+          notes 
+        }
+      });
+      
+      res.json(updatedOrder);
+    } catch (error: any) {
+      return handleError(error, 'admin/mls order status update', res);
     }
   });
 

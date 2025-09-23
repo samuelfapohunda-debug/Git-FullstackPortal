@@ -17,6 +17,7 @@ import NotFound from "@/pages/not-found";
 import RequestPro from "@/pages/RequestPro";
 import AdminDashboard from "@/pages/AdminDashboard";
 import MagnetDashboard from "@/pages/MagnetDashboard";
+import MlsDashboard from "@/pages/MlsDashboard";
 import MLS from "@/pages/MLS";
 
 function Router() {
@@ -36,6 +37,7 @@ function Router() {
         <Route path="/request-pro" component={RequestPro} />
         <Route path="/admin/requests" component={AdminDashboard} />
         <Route path="/admin/magnets" component={MagnetDashboard} />
+        <Route path="/admin/mls" component={MlsDashboard} />
         <Route path="/mls" component={MLS} />
         {/* Fallback to 404 */}
         <Route component={NotFound} />
