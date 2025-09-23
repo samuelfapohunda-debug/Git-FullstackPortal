@@ -4,7 +4,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { authenticateAdmin, authenticateAgent, authenticateProAdmin } from "./middleware/auth";
 import { sendUserConfirmationEmail, sendAdminAlertEmail, sendStatusUpdateEmail } from "./lib/email";
-import { insertMagnetBatchSchema, insertBatchSchema, setupActivateSchema, setupPreviewSchema, taskCompleteSchema, agentLoginSchema, checkoutSchema, leadsSchema, smsOptInSchema, smsVerifySchema, createProRequestSchema, updateProRequestStatusSchema, adminProRequestFiltersSchema, createNoteSchema, insertOrderMagnetOrderSchema, insertOrderMagnetItemSchema, insertOrderMagnetBatchSchema, insertOrderMagnetShipmentSchema, insertOrderMagnetAuditEventSchema, createListingSchema, createListingOrderSchema, listingDocumentUploadSchema, adminListingFiltersSchema, adminListingUpdateSchema, mlsPacketRequestSchema } from "../shared/schema";
+import { insertMagnetBatchSchema, insertBatchSchema, setupActivateSchema, setupPreviewSchema, taskCompleteSchema, agentLoginSchema, checkoutSchema, leadsSchema, smsOptInSchema, smsVerifySchema, createProRequestSchema, updateProRequestStatusSchema, adminProRequestFiltersSchema, createNoteSchema, insertOrderMagnetOrderSchema, insertOrderMagnetItemSchema, insertOrderMagnetBatchSchema, insertOrderMagnetShipmentSchema, insertOrderMagnetAuditEventSchema, createListingSchema, createListingOrderSchema, listingDocumentUploadSchema, adminListingFiltersSchema, adminListingUpdateSchema, mlsPacketRequestSchema, createMlsOrderSchema } from "../shared/schema";
 import { nanoid } from "nanoid";
 import { v4 as uuidv4 } from "uuid";
 import QRCode from "qrcode";
@@ -1507,6 +1507,61 @@ export async function registerRoutes(app: Express): Promise<Server> {
         res.status(400).json({ error: "Invalid verification code or token", details: error.errors });
       } else {
         res.status(500).json({ error: "Failed to verify SMS code" });
+      }
+    }
+  });
+
+  // =============================================
+  // MLS ORDER SYSTEM ROUTES (Public API)
+  // =============================================
+
+  // POST /api/mls/orders - Create new MLS order
+  app.post("/api/mls/orders", publicApiLimiter, async (req, res) => {
+    await createAuditLog(req, '/api/mls/orders');
+    try {
+      const validatedData = createMlsOrderSchema.parse(req.body);
+      
+      // Create the MLS order with initial status
+      const mlsOrder = await storage.createMlsOrder({
+        ...validatedData,
+        status: 'info_saved', // Customer has saved their info, payment still pending
+        // Price mapping based on plan (in cents)
+        priceCents: validatedData.plan === 'basic' ? 9900 : 
+                   validatedData.plan === 'premium' ? 29900 : 99900
+      });
+
+      // Create audit event for order creation
+      await storage.createMlsAuditEvent({
+        orderId: mlsOrder.id,
+        actor: 'customer',
+        type: 'order_created',
+        data: {
+          plan: validatedData.plan,
+          email: validatedData.email,
+          city: validatedData.city,
+          state: validatedData.state
+        }
+      });
+
+      // TODO: Send confirmation email to customer
+      // TODO: Send notification email to admin
+
+      res.status(201).json({
+        success: true,
+        orderId: mlsOrder.id,
+        message: "Property information saved successfully. Please complete payment to proceed."
+      });
+    } catch (error: any) {
+      console.error("MLS order creation error:", error);
+      if (error?.name === 'ZodError') {
+        res.status(400).json({ 
+          error: "Invalid property data", 
+          details: error.errors 
+        });
+      } else {
+        res.status(500).json({ 
+          error: "Failed to save property information" 
+        });
       }
     }
   });
