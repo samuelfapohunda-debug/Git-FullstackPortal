@@ -13,7 +13,7 @@ import path from "path";
 import fs from "fs";
 import { getClimateZone, generateCoreSchedule, buildInitialSchedule, type Household as ClimateHousehold } from "./lib/climate";
 import { sendWelcomeEmail, sendOrderConfirmationEmail, sendContactFormEmails } from "./lib/mail";
-import { sendMlsOrderNotification } from "./emailService";
+import { sendMlsOrderNotification, sendMlsOrderConfirmation } from "./emailService";
 import jwt from "jsonwebtoken";
 import { createRequire } from 'module';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
@@ -1581,7 +1581,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Don't fail the order creation if email fails
       }
 
-      // TODO: Send confirmation email to customer (future enhancement)
+      // Send confirmation email to customer
+      try {
+        const customerEmailSuccess = await sendMlsOrderConfirmation({
+          id: mlsOrder.id,
+          plan: validatedData.plan,
+          price: mlsOrder.priceCents,
+          status: mlsOrder.status,
+          address: validatedData.street + (validatedData.unit ? ` ${validatedData.unit}` : ''),
+          city: validatedData.city,
+          state: validatedData.state,
+          zip: validatedData.zip,
+          customer_email: validatedData.email,
+          customer_phone: validatedData.phone,
+          created_at: mlsOrder.createdAt,
+          notes: validatedData.notes || '',
+          photos_links: validatedData.photosLinks || ''
+        });
+        
+        if (customerEmailSuccess) {
+          console.log(`✅ MLS order confirmation sent to customer ${validatedData.email} for order ${mlsOrder.id}`);
+        } else {
+          console.error(`❌ Failed to send MLS order confirmation to customer for order ${mlsOrder.id}`);
+        }
+      } catch (customerEmailError) {
+        console.error('Customer confirmation email error:', customerEmailError);
+        // Don't fail the order creation if email fails
+      }
 
       res.status(201).json({
         success: true,

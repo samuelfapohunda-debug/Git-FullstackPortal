@@ -22,8 +22,8 @@ export async function sendEmail(params: EmailParams): Promise<boolean> {
       to: params.to,
       from: params.from,
       subject: params.subject,
-      text: params.text,
-      html: params.html,
+      text: params.text || '',
+      html: params.html || '',
     });
     console.log(`Email sent successfully to ${params.to}`);
     return true;
@@ -127,6 +127,125 @@ This is an automated notification from UpKeepQR.
 
   return await sendEmail({
     to: supportEmail,
+    from: `${fromName} <${fromEmail}>`,
+    subject: subject,
+    text: textContent,
+    html: htmlContent,
+  });
+}
+
+// Customer confirmation email template
+export async function sendMlsOrderConfirmation(orderData: any): Promise<boolean> {
+  const { FROM_EMAIL, FROM_NAME } = process.env;
+  
+  if (!FROM_EMAIL) {
+    console.error('FROM_EMAIL environment variable not set');
+    return false;
+  }
+
+  const customerEmail = orderData.customer_email;
+  const fromEmail = FROM_EMAIL;
+  const fromName = FROM_NAME || "UpKeepQR";
+
+  // Create email content
+  const subject = `Order Confirmation - ${orderData.plan.toUpperCase()} MLS Listing Service`;
+  
+  const htmlContent = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+      <div style="background-color: #0066cc; color: white; padding: 20px; text-align: center;">
+        <h1>Order Confirmation</h1>
+        <p>Thank you for choosing UpKeepQR!</p>
+      </div>
+      
+      <div style="padding: 20px;">
+        <p>Dear Customer,</p>
+        
+        <p>We've received your MLS listing order and are excited to help you sell your property. Here are the details of your order:</p>
+        
+        <div style="background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin: 20px 0;">
+          <h3 style="color: #0066cc; margin-top: 0;">Order Summary</h3>
+          <ul style="list-style: none; padding: 0;">
+            <li><strong>Order ID:</strong> ${orderData.id}</li>
+            <li><strong>Service:</strong> ${orderData.plan.toUpperCase()} MLS Listing</li>
+            <li><strong>Price:</strong> $${(orderData.price / 100).toFixed(2)}</li>
+            <li><strong>Status:</strong> ${orderData.status}</li>
+            <li><strong>Order Date:</strong> ${new Date(orderData.created_at).toLocaleString()}</li>
+          </ul>
+        </div>
+        
+        <div style="background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin: 20px 0;">
+          <h3 style="color: #0066cc; margin-top: 0;">Property Details</h3>
+          <ul style="list-style: none; padding: 0;">
+            <li><strong>Address:</strong> ${orderData.address}</li>
+            <li><strong>City:</strong> ${orderData.city}, ${orderData.state} ${orderData.zip}</li>
+          </ul>
+          ${orderData.photos_links ? `<p><strong>Photo Links:</strong> ${orderData.photos_links}</p>` : ''}
+        </div>
+        
+        ${orderData.notes ? `
+          <div style="background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin: 20px 0;">
+            <h3 style="color: #0066cc; margin-top: 0;">Additional Notes</h3>
+            <p>${orderData.notes}</p>
+          </div>
+        ` : ''}
+        
+        <div style="background-color: #e6f3ff; padding: 15px; border-radius: 5px; margin: 20px 0;">
+          <h3 style="color: #0066cc; margin-top: 0;">What's Next?</h3>
+          <p>Our team will review your order and begin processing your MLS listing within 24 hours. You'll receive updates via email as we progress through each step.</p>
+          <p>If you have any questions or need to make changes to your order, please contact us at support@upkeepqr.com or reply to this email.</p>
+        </div>
+        
+        <p style="margin-top: 30px;">Thank you for trusting UpKeepQR with your property listing needs!</p>
+        
+        <p>Best regards,<br>
+        The UpKeepQR Team</p>
+      </div>
+      
+      <div style="background-color: #f8f9fa; padding: 20px; text-align: center; color: #6c757d; font-size: 12px;">
+        <p>This is an automated confirmation email from UpKeepQR.<br>
+        If you have any questions, please contact us at support@upkeepqr.com</p>
+      </div>
+    </div>
+  `;
+
+  const textContent = `
+Order Confirmation - ${orderData.plan.toUpperCase()} MLS Listing Service
+
+Dear Customer,
+
+Thank you for choosing UpKeepQR! We've received your MLS listing order and are excited to help you sell your property.
+
+ORDER SUMMARY:
+- Order ID: ${orderData.id}
+- Service: ${orderData.plan.toUpperCase()} MLS Listing
+- Price: $${(orderData.price / 100).toFixed(2)}
+- Status: ${orderData.status}
+- Order Date: ${new Date(orderData.created_at).toLocaleString()}
+
+PROPERTY DETAILS:
+- Address: ${orderData.address}
+- City: ${orderData.city}, ${orderData.state} ${orderData.zip}
+${orderData.photos_links ? `- Photo Links: ${orderData.photos_links}` : ''}
+
+${orderData.notes ? `ADDITIONAL NOTES:\n${orderData.notes}\n\n` : ''}
+
+WHAT'S NEXT?
+Our team will review your order and begin processing your MLS listing within 24 hours. You'll receive updates via email as we progress through each step.
+
+If you have any questions or need to make changes to your order, please contact us at support@upkeepqr.com or reply to this email.
+
+Thank you for trusting UpKeepQR with your property listing needs!
+
+Best regards,
+The UpKeepQR Team
+
+---
+This is an automated confirmation email from UpKeepQR.
+If you have any questions, please contact us at support@upkeepqr.com
+  `;
+
+  return await sendEmail({
+    to: customerEmail,
     from: `${fromName} <${fromEmail}>`,
     subject: subject,
     text: textContent,
