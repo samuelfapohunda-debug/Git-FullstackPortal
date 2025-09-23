@@ -27,6 +27,11 @@ import {
   ListingNote, InsertListingNote,
   ListingAuditEvent, InsertListingAuditEvent,
   AdminListingFilters,
+  // New MLS Order types
+  MlsOrder, InsertMlsOrder,
+  MlsAgreement, InsertMlsAgreement,
+  MlsAuditEvent, InsertMlsAuditEvent,
+  MlsOrderFilters,
   // Table definitions
   proRequestsTable,
   providersTable,
@@ -45,6 +50,10 @@ import {
   listingOrdersTable,
   listingNotesTable,
   listingAuditEventsTable,
+  // New MLS Order tables
+  mlsOrdersTable,
+  mlsAgreementsTable,
+  mlsAuditEventsTable,
   COLLECTIONS,
   timestampToDate 
 } from "@shared/schema";
@@ -228,6 +237,26 @@ export interface IStorage {
   createListingAuditEvent(auditEvent: InsertListingAuditEvent): Promise<ListingAuditEvent>;
   getListingAuditEvent(id: string): Promise<ListingAuditEvent | undefined>;
   getListingAuditEventsByListingId(listingId: string): Promise<ListingAuditEvent[]>;
+
+  // MLS Orders methods (new simplified system)
+  createMlsOrder(order: InsertMlsOrder): Promise<MlsOrder>;
+  getMlsOrder(id: string): Promise<MlsOrder | undefined>;
+  getMlsOrdersByEmail(email: string): Promise<MlsOrder[]>;
+  getMlsOrdersByStatus(status: string): Promise<MlsOrder[]>;
+  updateMlsOrder(id: string, data: Partial<MlsOrder>): Promise<MlsOrder | undefined>;
+  updateMlsOrderStatus(id: string, status: string, paymentIntentId?: string, checkoutSessionId?: string): Promise<MlsOrder | undefined>;
+  getAdminMlsOrders(filters: MlsOrderFilters): Promise<{ items: MlsOrder[]; total: number; page: number; pageSize: number }>;
+
+  // MLS Agreements methods  
+  createMlsAgreement(agreement: InsertMlsAgreement): Promise<MlsAgreement>;
+  getMlsAgreement(id: string): Promise<MlsAgreement | undefined>;
+  getMlsAgreementByOrderId(orderId: string): Promise<MlsAgreement | undefined>;
+  updateMlsAgreement(id: string, data: Partial<MlsAgreement>): Promise<MlsAgreement | undefined>;
+
+  // MLS Audit Events methods
+  createMlsAuditEvent(auditEvent: InsertMlsAuditEvent): Promise<MlsAuditEvent>;
+  getMlsAuditEvent(id: string): Promise<MlsAuditEvent | undefined>;
+  getMlsAuditEventsByOrderId(orderId: string): Promise<MlsAuditEvent[]>;
 }
 
 export class FirebaseStorage implements IStorage {
@@ -1659,6 +1688,245 @@ export class FirebaseStorage implements IStorage {
     const result = await db.select().from(listingAuditEventsTable)
       .where(eq(listingAuditEventsTable.listingId, listingId))
       .orderBy(desc(listingAuditEventsTable.createdAt));
+    return result;
+  }
+
+  // =============================================
+  // MLS ORDER SYSTEM METHODS (New Simplified)
+  // =============================================
+
+  // MLS Orders methods
+  async createMlsOrder(order: InsertMlsOrder): Promise<MlsOrder> {
+    const id = uuidv4();
+    const now = new Date();
+    
+    const newOrder = {
+      id,
+      ...order,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await db.insert(mlsOrdersTable).values(newOrder);
+    
+    return newOrder;
+  }
+
+  async getMlsOrder(id: string): Promise<MlsOrder | undefined> {
+    const result = await db.select().from(mlsOrdersTable)
+      .where(eq(mlsOrdersTable.id, id))
+      .limit(1);
+    return result[0];
+  }
+
+  async getMlsOrdersByEmail(email: string): Promise<MlsOrder[]> {
+    const result = await db.select().from(mlsOrdersTable)
+      .where(eq(mlsOrdersTable.email, email))
+      .orderBy(desc(mlsOrdersTable.createdAt));
+    return result;
+  }
+
+  async getMlsOrdersByStatus(status: string): Promise<MlsOrder[]> {
+    const result = await db.select().from(mlsOrdersTable)
+      .where(eq(mlsOrdersTable.status, status))
+      .orderBy(desc(mlsOrdersTable.createdAt));
+    return result;
+  }
+
+  async updateMlsOrder(id: string, data: Partial<MlsOrder>): Promise<MlsOrder | undefined> {
+    const updateData = {
+      ...data,
+      updatedAt: new Date(),
+    };
+
+    await db.update(mlsOrdersTable)
+      .set(updateData)
+      .where(eq(mlsOrdersTable.id, id));
+    
+    return this.getMlsOrder(id);
+  }
+
+  async updateMlsOrderStatus(id: string, status: string, paymentIntentId?: string, checkoutSessionId?: string): Promise<MlsOrder | undefined> {
+    const updateData: any = {
+      status,
+      updatedAt: new Date(),
+    };
+
+    if (paymentIntentId) {
+      updateData.paymentIntentId = paymentIntentId;
+    }
+
+    if (checkoutSessionId) {
+      updateData.checkoutSessionId = checkoutSessionId;
+    }
+
+    await db.update(mlsOrdersTable)
+      .set(updateData)
+      .where(eq(mlsOrdersTable.id, id));
+    
+    return this.getMlsOrder(id);
+  }
+
+  async getAdminMlsOrders(filters: MlsOrderFilters): Promise<{ items: MlsOrder[]; total: number; page: number; pageSize: number }> {
+    const { status, plan, city, state, zip, email, dateFrom, dateTo, q, page, pageSize, sortBy, sortDir } = filters;
+
+    // Build where conditions
+    const conditions = [];
+    
+    if (status && status.length > 0) {
+      conditions.push(inArray(mlsOrdersTable.status, status));
+    }
+    
+    if (plan && plan.length > 0) {
+      conditions.push(inArray(mlsOrdersTable.plan, plan));
+    }
+    
+    if (city) {
+      conditions.push(like(mlsOrdersTable.city, `%${city}%`));
+    }
+    
+    if (state) {
+      conditions.push(eq(mlsOrdersTable.state, state));
+    }
+    
+    if (zip) {
+      conditions.push(eq(mlsOrdersTable.zip, zip));
+    }
+    
+    if (email) {
+      conditions.push(like(mlsOrdersTable.email, `%${email}%`));
+    }
+    
+    if (q) {
+      conditions.push(
+        or(
+          like(mlsOrdersTable.email, `%${q}%`),
+          like(mlsOrdersTable.street, `%${q}%`),
+          like(mlsOrdersTable.city, `%${q}%`),
+          like(mlsOrdersTable.zip, `%${q}%`),
+          like(mlsOrdersTable.phone, `%${q}%`)
+        )
+      );
+    }
+    
+    if (dateFrom) {
+      conditions.push(sql`${mlsOrdersTable.createdAt} >= ${new Date(dateFrom)}`);
+    }
+    
+    if (dateTo) {
+      conditions.push(sql`${mlsOrdersTable.createdAt} <= ${new Date(dateTo)}`);
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    // Get total count
+    const totalQuery = db.select({ count: sql<number>`count(*)` })
+      .from(mlsOrdersTable);
+    
+    if (whereClause) {
+      totalQuery.where(whereClause);
+    }
+    
+    const totalResult = await totalQuery;
+    const total = totalResult[0].count;
+
+    // Get paginated results
+    const sortColumn = sortBy === 'createdAt' ? mlsOrdersTable.createdAt :
+                      sortBy === 'updatedAt' ? mlsOrdersTable.updatedAt :
+                      mlsOrdersTable.status;
+    
+    const orderFn = sortDir === 'asc' ? asc : desc;
+    
+    const query = db.select().from(mlsOrdersTable);
+    
+    if (whereClause) {
+      query.where(whereClause);
+    }
+    
+    const items = await query
+      .orderBy(orderFn(sortColumn))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+
+    return {
+      items,
+      total,
+      page,
+      pageSize
+    };
+  }
+
+  // MLS Agreements methods
+  async createMlsAgreement(agreement: InsertMlsAgreement): Promise<MlsAgreement> {
+    const id = uuidv4();
+    const now = new Date();
+    
+    const newAgreement = {
+      id,
+      ...agreement,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await db.insert(mlsAgreementsTable).values(newAgreement);
+    
+    return newAgreement;
+  }
+
+  async getMlsAgreement(id: string): Promise<MlsAgreement | undefined> {
+    const result = await db.select().from(mlsAgreementsTable)
+      .where(eq(mlsAgreementsTable.id, id))
+      .limit(1);
+    return result[0];
+  }
+
+  async getMlsAgreementByOrderId(orderId: string): Promise<MlsAgreement | undefined> {
+    const result = await db.select().from(mlsAgreementsTable)
+      .where(eq(mlsAgreementsTable.orderId, orderId))
+      .limit(1);
+    return result[0];
+  }
+
+  async updateMlsAgreement(id: string, data: Partial<MlsAgreement>): Promise<MlsAgreement | undefined> {
+    const updateData = {
+      ...data,
+      updatedAt: new Date(),
+    };
+
+    await db.update(mlsAgreementsTable)
+      .set(updateData)
+      .where(eq(mlsAgreementsTable.id, id));
+    
+    return this.getMlsAgreement(id);
+  }
+
+  // MLS Audit Events methods
+  async createMlsAuditEvent(auditEvent: InsertMlsAuditEvent): Promise<MlsAuditEvent> {
+    const id = uuidv4();
+    const now = new Date();
+    
+    const newAuditEvent = {
+      id,
+      ...auditEvent,
+      createdAt: now,
+    };
+
+    await db.insert(mlsAuditEventsTable).values(newAuditEvent);
+    
+    return newAuditEvent;
+  }
+
+  async getMlsAuditEvent(id: string): Promise<MlsAuditEvent | undefined> {
+    const result = await db.select().from(mlsAuditEventsTable)
+      .where(eq(mlsAuditEventsTable.id, id))
+      .limit(1);
+    return result[0];
+  }
+
+  async getMlsAuditEventsByOrderId(orderId: string): Promise<MlsAuditEvent[]> {
+    const result = await db.select().from(mlsAuditEventsTable)
+      .where(eq(mlsAuditEventsTable.orderId, orderId))
+      .orderBy(desc(mlsAuditEventsTable.createdAt));
     return result;
   }
 }

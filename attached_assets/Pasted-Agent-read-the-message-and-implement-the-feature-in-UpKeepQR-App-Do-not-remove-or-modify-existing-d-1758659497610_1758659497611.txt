@@ -1,0 +1,375 @@
+Agent, read the message and implement the feature in UpKeepQR App
+Do not remove or modify existing dashboards (Request-a-Pro, Order Magnet). Add a new customer page and a new admin section.
+Goals
+Public Flat-Fee MLS Listing page with three plan cards (Basic, Premium, Full Service), each having a Get Started button that opens a Stripe Payment Link.
+
+
+A short intake form to capture customer & property details (address, contact, photos link) tied to the selected plan.
+
+
+Persist submissions in the DB; send admin notification email on every purchase/intake.
+
+
+Add a new Pro Dashboard → MLS Listings section for ops to track & manage submissions and statuses.
+
+
+Generate a Listing Service Agreement (LSA) from a template (use our sample as a basis), allow admin to edit/export PDF; allow customer upload if they already have a signed copy.
+
+
+Add an FAQ block to the public page.
+
+
+
+Tech & Constraints
+Stack: Node.js + Express; React/Tailwind for UI; Prisma + SQLite (or our existing DB).
+
+
+Email: SendGrid (@sendgrid/mail) only.
+
+
+Payments: Stripe Payment Links (provided URLs). Add optional support for Stripe webhooks if STRIPE_SECRET/STRIPE_WEBHOOK_SECRET are present.
+
+
+Auth: Admin routes protected by ADMIN_API_TOKEN (Bearer).
+
+
+Routing: New public route /mls and new admin route /admin/mls.
+
+
+
+Public Page — /mls
+A) Hero + Three Plan Cards
+Basic Listing — $99
+ Button: “Get Started” → opens new tab/window to
+ https://buy.stripe.com/test_8x25kFgOY03Pbpn7dPgIo04
+
+
+Premium Listing — $299
+ Button: → https://buy.stripe.com/test_9B68wR9mw3g19hfbu5gIo05
+
+
+Full Service — $999
+ Button: → https://buy.stripe.com/test_14A7sN0Q06sdgJH9lXgIo06
+
+
+Behavior:
+Clicking Get Started should (a) open the Stripe Payment Link in a new tab, and (b) in the current tab reveal the intake form with the selected plan pre-filled (so we capture data even if tab blockers interfere). If JavaScript is disabled, we still show a static link under each button.
+
+
+B) Intake Form (shows under hero after plan click)
+Fields (all validated):
+Plan (hidden/select, prefilled): basic|premium|full_service
+
+
+Street Address, Unit, City, State, Zip Code
+
+
+Email Address, Phone
+
+
+Attachment Link(s) for Photos (single URL text for v1; allow comma-separated URLs)
+
+
+Optional: Notes (free text)
+
+
+Consent checkbox for terms/LSA preview
+
+
+UX:
+Client-side validation (State 2 chars, ZIP 5 digits, email/phone formats).
+
+
+Submit button “Save Info” → POST to our API. On success: show “We’ve saved your details; after payment we’ll email next steps.”
+
+
+C) FAQ Section (bottom of page)
+Create a component with at least 6 entries; editable JSON seed. Suggested entries:
+What’s included in the Basic/Premium/Full Service?
+
+
+How fast will my listing be reviewed?
+
+
+Do you charge anything at closing? (Answer: No closing fee.)
+
+
+Can I cancel before accepting an offer?
+
+
+How do I provide photos or change my price later?
+
+
+Which MLS markets do you support right now?
+
+
+
+Backend — Data Model (Prisma)
+Create tables:
+MlsOrder
+id (uuid)
+
+
+plan (basic|premium|full_service)
+
+
+priceCents (int)
+
+
+email, phone
+
+
+Address fields: street, unit, city, state, zip
+
+
+photosLinks (string) // comma-separated URLs for v1
+
+
+notes (text)
+
+
+status (info_saved|payment_pending|paid|needs_info|in_review|approved|submitted_to_mls|live|canceled)
+
+
+Stripe: paymentLinkUrl, paymentIntentId?, checkoutSessionId?
+
+
+Timestamps: createdAt, updatedAt
+
+
+MlsAgreement
+id, orderId (fk MlsOrder)
+
+
+templateVersion (string)
+
+
+renderedHtml (text)
+
+
+pdfUrl? (string)
+
+
+signedFileUrl? (string)
+
+
+status (draft|sent|signed|uploaded_by_customer)
+
+
+MlsAuditEvent
+id, orderId (fk), createdAt, actor (system|admin),
+
+
+type (order_created|info_saved|payment_succeeded|status_change|agreement_generated|agreement_uploaded|email_sent),
+
+
+data (JSON)
+
+
+
+API Surface
+Public
+POST /api/mls/orders
+ Body: { plan, street, unit, city, state, zip, email, phone, photosLinks, notes }
+ Behavior:
+
+
+Validate fields; upsert an MlsOrder with status='info_saved'.
+
+
+Set priceCents based on plan: Basic 9900, Premium 29900, Full 99900.
+
+
+Store Stripe payment link URL based on plan (from env/config constants).
+
+
+Send admin notification email (“New MLS intake saved”) with order summary.
+
+
+Respond 201 { id, status, paymentLinkUrl }.
+
+
+(optional) POST /api/mls/orders/:id/attach-signed
+ Accepts file upload or URL to signed agreement; sets MlsAgreement.status='uploaded_by_customer'.
+
+
+Stripe Webhook (optional but recommended)
+POST /api/webhooks/stripe
+ If STRIPE_WEBHOOK_SECRET present, verify and when receiving checkout.session.completed or payment_intent.succeeded that matches our payment link:
+
+
+Find MlsOrder by email + plan and most recent status='info_saved' (or match by metadata if we add it later).
+
+
+Set status='paid', record paymentIntentId/checkoutSessionId.
+
+
+Fire admin email “Payment received” + customer email “Next steps.”
+
+
+Create MlsAuditEvent(payment_succeeded).
+
+
+Admin (Bearer ADMIN_API_TOKEN)
+GET /api/admin/mls/orders?status=&q=&page=&pageSize= — list/filter
+
+
+GET /api/admin/mls/orders/:id — details with agreement/audit
+
+
+PATCH /api/admin/mls/orders/:id/status — allowed transitions (see below)
+
+
+POST /api/admin/mls/orders/:id/generate-agreement — render HTML from template (see LSA Template below), save renderedHtml, generate PDF file, store pdfUrl
+
+
+POST /api/admin/mls/orders/:id/email — re-send customer email (receipt/next steps/LSA)
+
+
+(optional) POST /api/admin/mls/export — CSV export of current filtered view
+
+
+Status Transitions (server-enforced)
+ info_saved → payment_pending|paid
+ paid → in_review
+ in_review → approved|needs_info|canceled
+ approved → submitted_to_mls
+ submitted_to_mls → live
+ Terminal: canceled
+
+Email Notifications (SendGrid)
+Create services/notifyMls.ts with helpers:
+sendAdminNewIntake(order) — Subject [MLS] Intake saved — ${order.plan} — ${order.city}, ${order.state}; include summary + link to /admin/mls/${id}
+
+
+sendAdminPaymentReceived(order)
+
+
+sendCustomerNextSteps(order, agreementPdfUrl?) — friendly copy with: “Thanks! We’ll review your submission within 1 business day. Here are next steps…”
+
+
+Use FROM_EMAIL, FROM_NAME, ADMIN_EMAILS.
+
+
+Use sandbox mode in dev env.
+
+
+
+Listing Service Agreement (LSA) Template
+Provide a starter template under /templates/lsa.html (based on our sample).
+
+
+Include merge fields: seller name/email/phone, property address, plan, term, broker details, date, signatures block.
+
+
+Admin endpoint generate-agreement renders the template to HTML, then to PDF (use puppeteer or html-pdf), store in /uploads or cloud.
+
+
+In the public flow, link “Preview Listing Service Agreement” (read-only) before they check consent.
+
+
+(If we later add e-sign: gate via ESIGN_PROVIDER env. For now, manual upload accepted via attach-signed.)
+
+Admin UI — /admin/mls
+New section “MLS Listings” with:
+Filters / Search: status, plan, city, state, zip, email, date range.
+
+
+Table columns: Created, Plan, Customer (email/phone), Address (city/state/zip), Status (badge), Updated, Actions.
+
+
+Row detail drawer: full intake data; photos links; audit trail; buttons:
+
+
+“Generate Agreement” (creates HTML/PDF, attaches to record),
+
+
+“Mark In Review / Approved / Needs Info / Submitted / Live / Canceled,”
+
+
+“Resend Next Steps email”.
+
+
+Status rules enforced on both client & server.
+
+
+
+Validation & Security
+Zod/express-validator on public POST.
+
+
+ZIP 5 digits, State 2 letters (US).
+
+
+Email & phone formats; strip HTML from notes.
+
+
+Rate limit public POST: 10 req / 10 mins per IP.
+
+
+CORS limited to our app domains.
+
+
+Admin routes require Authorization: Bearer ${ADMIN_API_TOKEN}.
+
+
+
+Environment (.env.sample)
+# Admin
+ADMIN_API_TOKEN=supersecrettoken
+
+# SendGrid
+SENDGRID_API_KEY=...
+FROM_EMAIL="support@upkeepqr.com"
+FROM_NAME="UpKeepQR Support"
+ADMIN_EMAILS="ops@upkeepqr.com,admin@upkeepqr.com"
+SENDGRID_SANDBOX_MODE=true
+
+# Stripe (webhooks optional)
+STRIPE_SECRET=sk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+
+# Payment Links (do not hardcode in code; read from env)
+STRIPE_LINK_BASIC="https://buy.stripe.com/test_8x25kFgOY03Pbpn7dPgIo04"
+STRIPE_LINK_PREMIUM="https://buy.stripe.com/test_9B68wR9mw3g19hfbu5gIo05"
+STRIPE_LINK_FULL="https://buy.stripe.com/test_14A7sN0Q06sdgJH9lXgIo06"
+
+# Public/Base
+PUBLIC_BASE_URL="http://localhost:3000"
+
+
+Acceptance Criteria
+/mls shows three plan cards with Get Started buttons that open the Stripe Payment Link in a new tab, and reveal the intake form with the pre-selected plan.
+
+
+Submitting the intake persists MlsOrder with status='info_saved' and sends an admin email.
+
+
+If Stripe webhook enabled, successful payment updates the matching order to status='paid' and triggers customer “Next Steps” email.
+
+
+Admin dashboard /admin/mls lists orders, filters work, and detail drawer supports status changes & agreement generation.
+
+
+LSA PDF can be generated from the template and linked on the order.
+
+
+FAQ section renders under /mls with editable entries.
+
+
+
+Implementation Notes
+Keep plan prices in code for now (matching the Payment Link pricing) to populate priceCents; later we’ll read them from Stripe.
+
+
+When a user clicks a plan button, store the chosen plan in local state and scroll the page to the form.
+
+
+For webhook reconciliation, v1 can match by {email, plan} and the newest info_saved order within 24h. (Add metadata to the Payment Link in a later pass.)
+
+
+Put the LSA template in a dedicated folder and version it (templateVersion).
+
+
+
+

@@ -1091,3 +1091,141 @@ export type UpdateListingStatusRequest = z.infer<typeof updateListingStatusSchem
 export type CreateListingNoteRequest = z.infer<typeof createListingNoteSchema>;
 export type AdminListingFilters = z.infer<typeof adminListingFiltersSchema>;
 export type ListingChangeOrderRequest = z.infer<typeof listingChangeOrderSchema>;
+
+// ====================================
+// NEW MLS ORDER SYSTEM TABLES (SIMPLIFIED)
+// ====================================
+
+// MLS Order table - simplified flat-fee listing orders
+export const mlsOrdersTable = pgTable("mls_orders", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  
+  // Plan selection
+  plan: varchar("plan", { length: 20 }).notNull(), // basic|premium|full_service
+  priceCents: integer("price_cents").notNull(),
+  
+  // Customer info
+  email: varchar("email", { length: 255 }).notNull(),
+  phone: varchar("phone", { length: 50 }).notNull(),
+  
+  // Property address
+  street: varchar("street", { length: 255 }).notNull(),
+  unit: varchar("unit", { length: 50 }),
+  city: varchar("city", { length: 100 }).notNull(),
+  state: varchar("state", { length: 2 }).notNull(),
+  zip: varchar("zip", { length: 5 }).notNull(),
+  
+  // Additional info
+  photosLinks: text("photos_links"), // comma-separated URLs for v1
+  notes: text("notes"),
+  
+  // Status workflow
+  status: varchar("status", { length: 30 }).notNull().default('info_saved'),
+  // info_saved|payment_pending|paid|needs_info|in_review|approved|submitted_to_mls|live|canceled
+  
+  // Stripe payment info
+  paymentLinkUrl: varchar("payment_link_url", { length: 500 }),
+  paymentIntentId: varchar("payment_intent_id", { length: 255 }),
+  checkoutSessionId: varchar("checkout_session_id", { length: 255 }),
+  
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// MLS Agreement table - listing service agreements
+export const mlsAgreementsTable = pgTable("mls_agreements", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id", { length: 255 }).notNull(),
+  
+  templateVersion: varchar("template_version", { length: 50 }).notNull(),
+  renderedHtml: text("rendered_html"),
+  pdfUrl: varchar("pdf_url", { length: 500 }),
+  signedFileUrl: varchar("signed_file_url", { length: 500 }),
+  
+  status: varchar("status", { length: 30 }).notNull().default('draft'),
+  // draft|sent|signed|uploaded_by_customer
+  
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// MLS Audit Event table - audit trail for orders
+export const mlsAuditEventsTable = pgTable("mls_audit_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id", { length: 255 }).notNull(),
+  
+  actor: varchar("actor", { length: 100 }).notNull().default('system'), // system|admin|customer
+  type: varchar("type", { length: 50 }).notNull(),
+  // order_created|info_saved|payment_succeeded|status_change|agreement_generated|agreement_uploaded|email_sent
+  data: jsonb("data").$type<Record<string, any>>().notNull().default({}),
+  
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// Insert schemas and types for MLS Orders
+export const insertMlsOrderSchema = createInsertSchema(mlsOrdersTable).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertMlsOrder = z.infer<typeof insertMlsOrderSchema>;
+export type MlsOrder = typeof mlsOrdersTable.$inferSelect;
+
+// Insert schemas and types for MLS Agreements
+export const insertMlsAgreementSchema = createInsertSchema(mlsAgreementsTable).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertMlsAgreement = z.infer<typeof insertMlsAgreementSchema>;
+export type MlsAgreement = typeof mlsAgreementsTable.$inferSelect;
+
+// Insert schemas and types for MLS Audit Events
+export const insertMlsAuditEventSchema = createInsertSchema(mlsAuditEventsTable).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertMlsAuditEvent = z.infer<typeof insertMlsAuditEventSchema>;
+export type MlsAuditEvent = typeof mlsAuditEventsTable.$inferSelect;
+
+// MLS Order creation schema (public API)
+export const createMlsOrderSchema = z.object({
+  plan: z.enum(['basic', 'premium', 'full_service']),
+  street: z.string().min(1, "Street address is required"),
+  unit: z.string().optional(),
+  city: z.string().min(1, "City is required"),
+  state: z.string().length(2, "State must be 2 characters"),
+  zip: z.string().regex(/^\d{5}$/, "ZIP code must be 5 digits"),
+  email: z.string().email("Valid email required"),
+  phone: z.string().min(10, "Phone number required"),
+  photosLinks: z.string().optional(),
+  notes: z.string().optional(),
+});
+
+// MLS Order status update schema (admin API)
+export const updateMlsOrderStatusSchema = z.object({
+  status: z.enum(['info_saved', 'payment_pending', 'paid', 'needs_info', 'in_review', 'approved', 'submitted_to_mls', 'live', 'canceled']),
+  notes: z.string().optional(),
+});
+
+// MLS Order filters schema (admin API)
+export const mlsOrderFiltersSchema = z.object({
+  status: z.array(z.enum(['info_saved', 'payment_pending', 'paid', 'needs_info', 'in_review', 'approved', 'submitted_to_mls', 'live', 'canceled'])).optional(),
+  plan: z.array(z.enum(['basic', 'premium', 'full_service'])).optional(),
+  city: z.string().optional(),
+  state: z.string().optional(),
+  zip: z.string().optional(),
+  email: z.string().optional(),
+  dateFrom: z.string().optional(),
+  dateTo: z.string().optional(),
+  q: z.string().optional(), // Search query
+  page: z.number().min(1).default(1),
+  pageSize: z.number().min(1).max(100).default(25),
+  sortBy: z.enum(['createdAt', 'updatedAt', 'status']).default('createdAt'),
+  sortDir: z.enum(['asc', 'desc']).default('desc'),
+});
+
+// Type exports for new MLS Order API
+export type CreateMlsOrderRequest = z.infer<typeof createMlsOrderSchema>;
+export type UpdateMlsOrderStatusRequest = z.infer<typeof updateMlsOrderStatusSchema>;
+export type MlsOrderFilters = z.infer<typeof mlsOrderFiltersSchema>;
