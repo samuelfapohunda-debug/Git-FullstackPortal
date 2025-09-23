@@ -331,7 +331,7 @@ export default function MLS() {
                 className="w-full"
                 data-testid="button-save-info"
               >
-                {isSubmitting ? 'Saving...' : 'Save Info'}
+                {isSubmitting ? 'Processing...' : 'Complete Purchase'}
               </Button>
             </form>
           </CardContent>
