@@ -99,7 +99,7 @@ export default function MLS() {
                   Basic Listing
                   <Badge variant="secondary">Most Popular</Badge>
                 </CardTitle>
-                <div className="text-3xl font-bold">$399</div>
+                <div className="text-3xl font-bold">$99</div>
                 <CardDescription>Perfect for most sellers</CardDescription>
               </CardHeader>
               <CardContent>
@@ -123,7 +123,7 @@ export default function MLS() {
             <Card data-testid="card-plan-premium">
               <CardHeader>
                 <CardTitle>Premium Listing</CardTitle>
-                <div className="text-3xl font-bold">$599</div>
+                <div className="text-3xl font-bold">$299</div>
                 <CardDescription>Enhanced marketing package</CardDescription>
               </CardHeader>
               <CardContent>
