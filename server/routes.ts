@@ -30,13 +30,18 @@ const stripe = {
     sessions: {
       create: async (params: any) => {
         const sessionId = 'temp_session_' + nanoid();
-        // For testing, redirect directly to our success page with session_id
-        const baseUrl = process.env.NODE_ENV === 'production' 
-          ? 'https://your-domain.com' 
-          : 'http://localhost:5000';
+        // For testing, use the success_url provided in params and replace {CHECKOUT_SESSION_ID} with our session ID
+        let successUrl = params.success_url || '/mls/payment-success';
+        if (successUrl.includes('{CHECKOUT_SESSION_ID}')) {
+          successUrl = successUrl.replace('{CHECKOUT_SESSION_ID}', sessionId);
+        } else {
+          // Fallback - append session_id as query parameter
+          successUrl += (successUrl.includes('?') ? '&' : '?') + `session_id=${sessionId}`;
+        }
+        
         return {
           id: sessionId,
-          url: `${baseUrl}/mls/payment-success?session_id=${sessionId}`
+          url: successUrl
         };
       },
       retrieve: async (sessionId: string) => ({
