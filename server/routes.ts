@@ -24,33 +24,7 @@ import morgan from 'morgan';
 // const require = createRequire(import.meta.url);
 // const stripeModule = require('stripe');
 
-// Temporary mock stripe object for development
-const stripe = {
-  checkout: {
-    sessions: {
-      create: async (params: any) => {
-        const sessionId = 'temp_session_' + nanoid();
-        // For testing, use the success_url provided in params and replace {CHECKOUT_SESSION_ID} with our session ID
-        let successUrl = params.success_url || '/mls/payment-success';
-        if (successUrl.includes('{CHECKOUT_SESSION_ID}')) {
-          successUrl = successUrl.replace('{CHECKOUT_SESSION_ID}', sessionId);
-        } else {
-          // Fallback - append session_id as query parameter
-          successUrl += (successUrl.includes('?') ? '&' : '?') + `session_id=${sessionId}`;
-        }
-        
-        return {
-          id: sessionId,
-          url: successUrl
-        };
-      },
-      retrieve: async (sessionId: string) => ({
-        id: sessionId,
-        payment_status: 'paid'
-      })
-    }
-  }
-};
+// Remove mock stripe - will implement proper Stripe webhooks instead
 
 // Rate limiters
 const publicApiLimiter = rateLimit({

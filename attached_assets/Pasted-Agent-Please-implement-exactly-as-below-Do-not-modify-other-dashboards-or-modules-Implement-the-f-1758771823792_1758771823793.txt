@@ -1,0 +1,265 @@
+Agent, Please implement exactly as below.
+Do not modify other dashboards or modules. Implement the following for the Flat-Fee MLS Listing form.
+Goal
+When a user clicks Complete Purchase on the MLS form:
+Redirect them to the correct Stripe Payment Link based on selected plan.
+
+
+Persist their order/intake data.
+
+
+After successful payment, mark the order paid, send confirmation emails (buyer + support@upkeepqr.com), and provide a Listing Service Agreement (LSA) preview/download.
+
+
+
+Plans → Stripe Payment Links (open in new tab)
+Map plans to these exact links:
+Full Service ($999) → https://buy.stripe.com/test_14A7sN0Q06sdgJH9lXgIo06
+
+
+Premium ($299) → https://buy.stripe.com/test_9B68wR9mw3g19hfbu5gIo05
+
+
+Basic ($99) → https://buy.stripe.com/test_8x25kFgOY03Pbpn7dPgIo04
+
+
+On click Complete Purchase:
+Save/validate the intake first (see API below).
+
+
+Redirect user to the proper link in a new tab and, in the current tab, show a “Continue after payment” message with a link to our Thank You page (works even if a popup blocker prevents the new tab).
+
+
+Important: Append helpful parameters when redirecting (if supported by Stripe Payment Links):
+?prefilled_email={email}&client_reference_id={orderId}
+
+
+
+Data Model (use existing if already created; otherwise add)
+MlsOrder (Prisma or equivalent):
+ id, plan (basic|premium|full_service), priceCents, email, phone, street, unit, city, state, zip, photosLinks, notes, status (info_saved|payment_pending|paid|in_review|...), paymentLinkUrl, checkoutSessionId?, paymentIntentId?, createdAt, updatedAt
+MlsAgreement (for LSA):
+ id, orderId, templateVersion, renderedHtml, pdfUrl?, status (draft|generated|uploaded_by_customer)
+
+API
+1) Save intake + get redirect link
+POST /api/mls/orders
+Body: { plan, street, unit, city, state, zip, email, phone, photosLinks?, notes? }
+
+
+Validate fields (state=2 letters, zip=5 digits, email/phone formats).
+
+
+Compute priceCents by plan (99900 / 29900 / 9900).
+
+
+Create MlsOrder with status='info_saved' and store paymentLinkUrl (one of the three above).
+
+
+Send admin email “New MLS intake saved”.
+
+
+Respond 201 { id, paymentLinkUrl }.
+
+
+2) Thank-you page (return/verify)
+Create route /mls/thanks?order={id} that:
+Shows a friendly message: “If you completed payment, we’ll email you shortly.”
+
+
+Polls /api/mls/orders/:id every 5–10s for up to 2 minutes to show Paid status when webhook lands (see below).
+
+
+Once status = paid, show LSA preview/download links.
+
+
+GET /api/mls/orders/:id (public read, redacted)
+Return { status, plan, address summary, lsa: { pdfUrl? } }
+
+
+
+Stripe Webhook (authoritative “paid” signal)
+Create POST /api/webhooks/stripe:
+Verify signature with STRIPE_WEBHOOK_SECRET.
+
+
+Handle checkout.session.completed and/or payment_intent.succeeded.
+
+
+Reconcile to an MlsOrder by:
+
+
+matching client_reference_id (preferred), and/or
+
+
+matching latest info_saved by {email, plan} within 24h.
+
+
+On success:
+
+
+Update order → status='paid', store checkoutSessionId/paymentIntentId.
+
+
+Generate LSA (see below).
+
+
+Send buyer confirmation email + admin confirmation email.
+
+
+Return 200.
+
+
+We rely on the webhook for truth. The thank-you page is informational and will reflect status once webhook updates the DB.
+
+LSA (Listing Service Agreement)
+Add an HTML template at templates/lsa.html with merge fields:
+
+
+seller name/email/phone, property address, plan, price, broker info, date.
+
+
+On payment (webhook), render HTML → generate PDF (puppeteer or html-pdf) → save to /uploads (or cloud) and store MlsAgreement.pdfUrl. Set MlsAgreement.status='generated'.
+
+
+Expose LSA preview (read-only) and download link on /mls/thanks?order={id} and in the buyer email.
+
+
+
+Emails (SendGrid)
+Create services/notifyMls.ts:
+Admin (support@upkeepqr.com)
+
+
+Subject: [MLS] Payment received — {plan} — {city}, {state}
+
+
+Body: order summary + link to /admin/mls/{id}
+
+
+Buyer
+
+
+Subject: UpKeepQR: MLS order confirmed
+
+
+Body: thanks, summary, next steps, link to LSA preview/download, and link to admin contact.
+
+
+(Use sandbox mode in dev. From: support@upkeepqr.com.)
+
+Frontend behavior (form page)
+Button Complete Purchase does:
+
+
+POST /api/mls/orders with the filled form.
+
+
+On success, open paymentLinkUrl (append prefilled_email + client_reference_id if possible) in new tab.
+
+
+Navigate current tab to /mls/thanks?order={id} (so we always land on our page after the click).
+
+
+Thank-you page shows:
+
+
+Status badge (Polling → shows Paid when webhook hits)
+
+
+LSA Preview (embedded) and Download PDF button when available
+
+
+“We emailed a receipt and next steps to {email}.”
+
+
+
+Admin UI (minimal additions)
+Under /admin/mls (existing or new):
+Show new orders with statuses (info_saved, paid, etc.).
+
+
+Detail view: show address/contact, plan, audit events, and LSA PDF link.
+
+
+No changes required to other dashboards.
+
+
+
+Validation & Security
+Rate-limit public POST /api/mls/orders (e.g., 10 req / 10 min / IP).
+
+
+Sanitize inputs; never echo secrets.
+
+
+Webhook route must verify Stripe signature.
+
+
+CORS limited to our app domain.
+
+
+Admin endpoints require Authorization: Bearer ${ADMIN_API_TOKEN}.
+
+
+
+Environment (.env.sample)
+ADMIN_API_TOKEN=supersecrettoken
+
+# Stripe (webhook verification)
+STRIPE_WEBHOOK_SECRET=whsec_...
+
+# SendGrid
+SENDGRID_API_KEY=...
+FROM_EMAIL="support@upkeepqr.com"
+FROM_NAME="UpKeepQR Support"
+ADMIN_EMAILS="support@upkeepqr.com"
+
+# Payment Links
+STRIPE_LINK_FULL="https://buy.stripe.com/test_14A7sN0Q06sdgJH9lXgIo06"
+STRIPE_LINK_PREMIUM="https://buy.stripe.com/test_9B68wR9mw3g19hfbu5gIo05"
+STRIPE_LINK_BASIC="https://buy.stripe.com/test_8x25kFgOY03Pbpn7dPgIo04"
+
+PUBLIC_BASE_URL="https://app.upkeepqr.com"
+
+
+Acceptance Criteria
+Clicking Complete Purchase:
+
+
+saves an MlsOrder with status='info_saved',
+
+
+opens the correct Stripe Payment Link (based on plan) in a new tab,
+
+
+navigates current tab to /mls/thanks?order={id}.
+
+
+Stripe webhook marks the order paid, stores Stripe IDs.
+
+
+Buyer receives a confirmation email; support@upkeepqr.com receives an admin confirmation.
+
+
+LSA is generated on payment and available to preview & download on the thank-you page and in the buyer email.
+
+
+The admin page shows the order with Paid status and links to the LSA PDF.
+
+
+
+Implementation Notes
+Prefer client_reference_id={orderId} and prefilled_email={email} on the payment-link redirect, so webhook reconciliation is exact.
+
+
+If Payment Links can’t carry client_reference_id, fall back to matching by {email, plan} and “latest info_saved within 24h.”
+
+
+If Stripe Payment Links support a return URL, set it to /mls/thanks?order={id} (optional; webhook still the source of truth).
+
+
+
+
+
+
