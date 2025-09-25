@@ -103,25 +103,28 @@ export default function MLS() {
         photos: uploadedPhotos
       };
       
-      // Create Stripe checkout session
-      const response = await apiRequest('POST', '/api/mls/orders/checkout', submissionData);
+      // Save data and get payment link
+      const response = await apiRequest('POST', '/api/mls/orders', submissionData);
       const responseData = await response.json();
       
-      if (responseData.checkoutUrl) {
-        // Redirect to Stripe checkout
-        window.location.href = responseData.checkoutUrl;
+      if (responseData.success && responseData.orderId && responseData.paymentLink) {
+        // Open Stripe checkout in new tab
+        window.open(responseData.paymentLink, '_blank');
+        
+        // Redirect to thank you page with order ID
+        window.location.href = `/mls/thanks?order=${responseData.orderId}`;
       } else {
-        throw new Error('No checkout URL received');
+        throw new Error(responseData.error || 'Failed to create order');
       }
     } catch (error: any) {
+      console.error('Order submission error:', error);
       toast({
         title: "Error",
-        description: error.message || "Failed to create payment session",
+        description: error.message || "Failed to create MLS listing order",
         variant: "destructive"
       });
       setIsSubmitting(false);
     }
-    // Don't reset isSubmitting here since we're redirecting
   };
 
   const handleGetUploadParameters = async (file: any) => {
