@@ -1784,8 +1784,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       res.status(201).json({ 
-        id: mlsOrder.id,
-        paymentLinkUrl
+        success: true,
+        orderId: mlsOrder.id,
+        paymentLink: paymentLinkUrl
       });
     } catch (error: any) {
       console.error("MLS order creation error:", error);
