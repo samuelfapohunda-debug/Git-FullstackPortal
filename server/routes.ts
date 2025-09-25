@@ -14,6 +14,7 @@ import fs from "fs";
 import { getClimateZone, generateCoreSchedule, buildInitialSchedule, type Household as ClimateHousehold } from "./lib/climate";
 import { sendWelcomeEmail, sendOrderConfirmationEmail, sendContactFormEmails } from "./lib/mail";
 import { sendMlsOrderNotification, sendMlsOrderConfirmation } from "./emailService";
+import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
 import jwt from "jsonwebtoken";
 import { createRequire } from 'module';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
@@ -1518,6 +1519,60 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // =============================================
+  // OBJECT STORAGE ROUTES (File Upload System)
+  // =============================================
+
+  // GET /objects/* - Serve uploaded files
+  app.get("/objects/:objectPath(*)", async (req, res) => {
+    const objectStorageService = new ObjectStorageService();
+    try {
+      const objectFile = await objectStorageService.getObjectEntityFile(
+        req.path,
+      );
+      objectStorageService.downloadObject(objectFile, res);
+    } catch (error) {
+      console.error("Error checking object access:", error);
+      if (error instanceof ObjectNotFoundError) {
+        return res.sendStatus(404);
+      }
+      return res.sendStatus(500);
+    }
+  });
+
+  // POST /api/objects/upload - Get presigned URL for file upload
+  app.post("/api/objects/upload", async (req, res) => {
+    const objectStorageService = new ObjectStorageService();
+    try {
+      const uploadURL = await objectStorageService.getObjectEntityUploadURL();
+      res.json({ uploadURL });
+    } catch (error) {
+      console.error("Error getting upload URL:", error);
+      res.status(500).json({ error: "Failed to get upload URL" });
+    }
+  });
+
+  // PUT /api/photos - Process uploaded photo URLs  
+  app.put("/api/photos", async (req, res) => {
+    if (!req.body.photoURL) {
+      return res.status(400).json({ error: "photoURL is required" });
+    }
+
+    try {
+      const objectStorageService = new ObjectStorageService();
+      const objectPath = objectStorageService.normalizeObjectEntityPath(
+        req.body.photoURL,
+      );
+
+      res.status(200).json({
+        objectPath: objectPath,
+      });
+    } catch (error) {
+      console.error("Error processing photo:", error);
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  // =============================================
   // MLS ORDER SYSTEM ROUTES (Public API)
   // =============================================
 
@@ -1596,7 +1651,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           customer_phone: validatedData.phone,
           created_at: mlsOrder.createdAt,
           notes: validatedData.notes || '',
-          photos_links: validatedData.photosLinks || ''
+          photos: validatedData.photos || []
         });
         
         if (customerEmailSuccess) {

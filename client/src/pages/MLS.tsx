@@ -6,13 +6,15 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Search, MapPin, DollarSign, Clock, CheckCircle, ExternalLink, ChevronDown, ChevronRight } from "lucide-react";
+import { Search, MapPin, DollarSign, Clock, CheckCircle, ExternalLink, ChevronDown, ChevronRight, Upload, X } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { ObjectUploader } from "@/components/ObjectUploader";
+import type { UploadResult } from "@uppy/core";
 
 // Form validation schema
 const intakeFormSchema = z.object({
@@ -24,7 +26,7 @@ const intakeFormSchema = z.object({
   zip: z.string().regex(/^\d{5}$/, "ZIP code must be 5 digits"),
   email: z.string().email("Valid email required"),
   phone: z.string().min(10, "Phone number required"),
-  photosLinks: z.string().optional(),
+  photos: z.array(z.string()).default([]),
   notes: z.string().optional(),
   consentTerms: z.boolean().refine(val => val === true, "Must agree to terms")
 });
@@ -72,6 +74,7 @@ const PLANS = {
 
 export default function MLS() {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [uploadedPhotos, setUploadedPhotos] = useState<string[]>([]);
   const { toast } = useToast();
 
   const form = useForm<IntakeFormData>({
@@ -85,7 +88,7 @@ export default function MLS() {
       zip: '',
       email: '',
       phone: '',
-      photosLinks: '',
+      photos: [],
       notes: '',
       consentTerms: false
     }
@@ -94,12 +97,18 @@ export default function MLS() {
   const onSubmit = async (data: IntakeFormData) => {
     setIsSubmitting(true);
     try {
-      await apiRequest('POST', '/api/mls/orders', data);
+      // Include uploaded photos in the submission
+      const submissionData = {
+        ...data,
+        photos: uploadedPhotos
+      };
+      await apiRequest('POST', '/api/mls/orders', submissionData);
       toast({
         title: "Information Saved",
         description: "We've saved your details; after payment we'll email next steps.",
       });
       form.reset();
+      setUploadedPhotos([]);
     } catch (error: any) {
       toast({
         title: "Error",
@@ -109,6 +118,41 @@ export default function MLS() {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleGetUploadParameters = async (file: any) => {
+    try {
+      const response = await apiRequest('POST', '/api/objects/upload', {});
+      const responseData = await response.json();
+      return {
+        method: 'PUT' as const,
+        url: responseData.uploadURL,
+      };
+    } catch (error) {
+      console.error('Error getting upload parameters:', error);
+      throw error;
+    }
+  };
+
+  const handleUploadComplete = (result: UploadResult<Record<string, unknown>, Record<string, unknown>>) => {
+    const newPhotoPaths: string[] = [];
+    for (const file of result.successful) {
+      if (file.uploadURL) {
+        // Extract the object path from the upload URL
+        const url = new URL(file.uploadURL);
+        const objectPath = `/objects/uploads/${url.pathname.split('/').pop()}`;
+        newPhotoPaths.push(objectPath);
+      }
+    }
+    setUploadedPhotos(prev => [...prev, ...newPhotoPaths]);
+    toast({
+      title: "Photos Uploaded",
+      description: `Successfully uploaded ${newPhotoPaths.length} photo(s)`,
+    });
+  };
+
+  const removePhoto = (index: number) => {
+    setUploadedPhotos(prev => prev.filter((_, i) => i !== index));
   };
 
   return (
@@ -279,18 +323,50 @@ export default function MLS() {
                 </div>
               </div>
 
-              {/* Photos and Notes */}
+              {/* Photo Upload */}
               <div>
-                <Label htmlFor="photosLinks">Photo Links (Optional)</Label>
-                <Input
-                  id="photosLinks"
-                  {...form.register('photosLinks')}
-                  placeholder="https://example.com/photo1.jpg, https://example.com/photo2.jpg"
-                  data-testid="input-photos"
-                />
-                <p className="text-sm text-muted-foreground mt-1">
-                  Provide comma-separated URLs to your property photos
-                </p>
+                <Label>Property Photos (Optional)</Label>
+                <div className="space-y-4">
+                  <ObjectUploader
+                    maxNumberOfFiles={10}
+                    maxFileSize={10485760} // 10MB
+                    onGetUploadParameters={handleGetUploadParameters}
+                    onComplete={handleUploadComplete}
+                    buttonClassName="w-full"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Upload className="h-4 w-4" />
+                      <span>Upload Property Photos</span>
+                    </div>
+                  </ObjectUploader>
+                  
+                  {uploadedPhotos.length > 0 && (
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                      {uploadedPhotos.map((photoPath, index) => (
+                        <div key={index} className="relative group">
+                          <img
+                            src={photoPath}
+                            alt={`Property photo ${index + 1}`}
+                            className="w-full h-24 object-cover rounded-md border"
+                            data-testid={`img-photo-${index}`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removePhoto(index)}
+                            className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                            data-testid={`button-remove-photo-${index}`}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  
+                  <p className="text-sm text-muted-foreground">
+                    Upload up to 10 photos of your property. Supported formats: JPG, PNG, GIF. Max 10MB per photo.
+                  </p>
+                </div>
               </div>
 
               <div>

@@ -1116,7 +1116,7 @@ export const mlsOrdersTable = pgTable("mls_orders", {
   zip: varchar("zip", { length: 5 }).notNull(),
   
   // Additional info
-  photosLinks: text("photos_links"), // comma-separated URLs for v1
+  photos: jsonb("photos").$type<string[]>().notNull().default([]), // Array of photo object paths
   notes: text("notes"),
   
   // Status workflow
@@ -1198,7 +1198,7 @@ export const createMlsOrderSchema = z.object({
   zip: z.string().regex(/^\d{5}$/, "ZIP code must be 5 digits"),
   email: z.string().email("Valid email required"),
   phone: z.string().min(10, "Phone number required"),
-  photosLinks: z.string().optional(),
+  photos: z.array(z.string()).default([]),
   notes: z.string().optional(),
 });
 

@@ -136,7 +136,7 @@ This is an automated notification from UpKeepQR.
 
 // Customer confirmation email template
 export async function sendMlsOrderConfirmation(orderData: any): Promise<boolean> {
-  const { FROM_EMAIL, FROM_NAME } = process.env;
+  const { FROM_EMAIL, FROM_NAME, REPLIT_DOMAINS } = process.env;
   
   if (!FROM_EMAIL) {
     console.error('FROM_EMAIL environment variable not set');
@@ -146,6 +146,9 @@ export async function sendMlsOrderConfirmation(orderData: any): Promise<boolean>
   const customerEmail = orderData.customer_email;
   const fromEmail = FROM_EMAIL;
   const fromName = FROM_NAME || "UpKeepQR";
+  
+  // Get the base URL for absolute photo URLs
+  const baseUrl = REPLIT_DOMAINS ? `https://${REPLIT_DOMAINS.split(',')[0]}` : 'https://your-app.replit.app';
 
   // Create email content
   const subject = `Order Confirmation - ${orderData.plan.toUpperCase()} MLS Listing Service`;
@@ -179,7 +182,18 @@ export async function sendMlsOrderConfirmation(orderData: any): Promise<boolean>
             <li><strong>Address:</strong> ${orderData.address}</li>
             <li><strong>City:</strong> ${orderData.city}, ${orderData.state} ${orderData.zip}</li>
           </ul>
-          ${orderData.photos_links ? `<p><strong>Photo Links:</strong> ${orderData.photos_links}</p>` : ''}
+          ${orderData.photos && orderData.photos.length > 0 ? `
+            <div style="margin-top: 15px;">
+              <strong>Property Photos:</strong>
+              <div style="margin-top: 10px;">
+                ${orderData.photos.map((photoPath: string, index: number) => `
+                  <div style="margin-bottom: 10px;">
+                    <img src="${baseUrl}${photoPath}" alt="Property Photo ${index + 1}" style="max-width: 200px; height: auto; border: 1px solid #ddd; border-radius: 5px;" />
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
         </div>
         
         ${orderData.notes ? `
@@ -225,7 +239,7 @@ ORDER SUMMARY:
 PROPERTY DETAILS:
 - Address: ${orderData.address}
 - City: ${orderData.city}, ${orderData.state} ${orderData.zip}
-${orderData.photos_links ? `- Photo Links: ${orderData.photos_links}` : ''}
+${orderData.photos && orderData.photos.length > 0 ? `- Photos: ${orderData.photos.length} photo(s) uploaded` : ''}
 
 ${orderData.notes ? `ADDITIONAL NOTES:\n${orderData.notes}\n\n` : ''}
 
