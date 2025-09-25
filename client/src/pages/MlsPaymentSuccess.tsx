@@ -2,65 +2,92 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'wouter';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { CheckCircle, Loader2, XCircle, Home, FileText } from 'lucide-react';
+import { CheckCircle, Loader2, XCircle, Home, FileText, Clock } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+
+interface OrderStatus {
+  status: string;
+  plan: string;
+  priceCents: number;
+  address: string;
+  lsa?: {
+    pdfUrl?: string;
+    status: string;
+  };
+}
 
 export default function MlsPaymentSuccess() {
   const [location, setLocation] = useLocation();
-  const [status, setStatus] = useState<'processing' | 'success' | 'error'>('processing');
-  const [orderData, setOrderData] = useState<any>(null);
+  const [status, setStatus] = useState<'loading' | 'info_saved' | 'paid' | 'error'>('loading');
+  const [orderData, setOrderData] = useState<OrderStatus | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [pollingCount, setPollingCount] = useState(0);
   const { toast } = useToast();
 
   useEffect(() => {
-    const processPayment = async () => {
+    const pollOrderStatus = async () => {
       try {
         // Parse query parameters from URL
         const urlParams = new URLSearchParams(window.location.search);
-        const sessionId = urlParams.get('session_id');
-        const tempOrderId = urlParams.get('temp_order_id');
+        const orderId = urlParams.get('order');
 
-        if (!sessionId) {
-          throw new Error('Missing payment session information');
+        if (!orderId) {
+          throw new Error('Order ID missing from URL');
         }
 
-        // Call the backend to process the successful payment using Stripe endpoint
-        const response = await fetch('/api/stripe/mls-payment-success', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ session_id: sessionId }),
-        });
+        // Poll the order status
+        const response = await fetch(`/api/mls/orders/${orderId}`);
         
         if (!response.ok) {
+          if (response.status === 404) {
+            throw new Error('Order not found');
+          }
           const errorData = await response.json();
-          throw new Error(errorData.error || 'Payment processing failed');
+          throw new Error(errorData.error || 'Failed to fetch order status');
         }
 
-        const data = await response.json();
+        const data: OrderStatus = await response.json();
         setOrderData(data);
-        setStatus('success');
+        setStatus(data.status as any);
         
-        toast({
-          title: "Payment Successful!",
-          description: "Your MLS listing order has been created and confirmation emails have been sent.",
-        });
+        // Show success toast when payment is confirmed
+        if (data.status === 'paid' && pollingCount === 0) {
+          toast({
+            title: "Payment Successful!",
+            description: "Your MLS listing order payment has been confirmed. Check your email for confirmation details.",
+          });
+        }
+        
       } catch (error: any) {
-        console.error('Payment processing error:', error);
-        setErrorMessage(error.message || 'Failed to process payment');
+        console.error('Order status fetch error:', error);
+        setErrorMessage(error.message || 'Failed to fetch order status');
         setStatus('error');
         
-        toast({
-          title: "Payment Processing Error",
-          description: error.message || 'Failed to process payment',
-          variant: "destructive",
-        });
+        if (pollingCount === 0) {
+          toast({
+            title: "Order Status Error",
+            description: error.message || 'Failed to fetch order status',
+            variant: "destructive",
+          });
+        }
       }
     };
 
-    processPayment();
-  }, [toast]);
+    // Initial fetch
+    pollOrderStatus();
+    
+    // Set up polling every 3 seconds for up to 2 minutes if payment not confirmed
+    const pollInterval = setInterval(() => {
+      setPollingCount(prev => prev + 1);
+      if (status === 'info_saved' && pollingCount < 40) { // Poll for 2 minutes max
+        pollOrderStatus();
+      } else {
+        clearInterval(pollInterval);
+      }
+    }, 3000);
+
+    return () => clearInterval(pollInterval);
+  }, [toast, status, pollingCount]);
 
   const handleBackToHome = () => {
     setLocation('/');
@@ -70,21 +97,90 @@ export default function MlsPaymentSuccess() {
     setLocation('/mls');
   };
 
-  if (status === 'processing') {
+  const getStatusDisplay = () => {
+    switch (status) {
+      case 'loading':
+        return {
+          icon: <Loader2 className="h-16 w-16 text-blue-500 animate-spin" />,
+          title: "Loading Order Details...",
+          description: "Please wait while we retrieve your order information.",
+          color: "text-blue-600"
+        };
+      case 'info_saved':
+        return {
+          icon: <Clock className="h-16 w-16 text-amber-500 animate-pulse" />,
+          title: "Waiting for Payment Confirmation",
+          description: "Your order details have been saved. We're waiting for payment confirmation from Stripe. This usually takes a few moments.",
+          color: "text-amber-600"
+        };
+      case 'paid':
+        return {
+          icon: <CheckCircle className="h-16 w-16 text-green-500" />,
+          title: "Payment Successful!",
+          description: "Your MLS listing order has been confirmed and processed. Check your email for confirmation details and next steps.",
+          color: "text-green-600"
+        };
+      case 'error':
+        return {
+          icon: <XCircle className="h-16 w-16 text-red-500" />,
+          title: "Order Status Error",
+          description: errorMessage || "Unable to retrieve order status.",
+          color: "text-red-600"
+        };
+    }
+  };
+
+  const statusDisplay = getStatusDisplay();
+
+  if (status === 'loading' || status === 'info_saved') {
     return (
       <div className="pt-16 sm:pt-20">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
           <Card className="text-center" data-testid="card-payment-processing">
             <CardHeader>
               <div className="flex justify-center mb-4">
-                <Loader2 className="h-12 w-12 animate-spin text-primary" />
+                {statusDisplay.icon}
               </div>
-              <CardTitle>Processing Payment...</CardTitle>
+              <CardTitle className={`text-2xl font-bold ${statusDisplay.color}`}>
+                {statusDisplay.title}
+              </CardTitle>
             </CardHeader>
-            <CardContent>
-              <p className="text-muted-foreground">
-                Please wait while we confirm your payment and create your MLS listing order.
+            <CardContent className="space-y-4">
+              <p className="text-lg text-gray-600 dark:text-gray-300">
+                {statusDisplay.description}
               </p>
+              
+              {orderData && (
+                <div className="bg-gray-50 dark:bg-gray-800 p-4 rounded-lg text-left">
+                  <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-2">Order Details:</h3>
+                  <div className="space-y-1 text-sm text-gray-600 dark:text-gray-400">
+                    <p><span className="font-medium">Plan:</span> {orderData.plan.toUpperCase()}</p>
+                    <p><span className="font-medium">Price:</span> ${(orderData.priceCents / 100).toFixed(2)}</p>
+                    <p><span className="font-medium">Property:</span> {orderData.address}</p>
+                  </div>
+                </div>
+              )}
+              
+              {status === 'info_saved' && (
+                <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 p-4 rounded-lg">
+                  <p className="text-sm text-amber-800 dark:text-amber-200">
+                    <strong>Note:</strong> If you completed your payment, it may take up to 2 minutes for the confirmation to appear here. 
+                    We're automatically checking for updates.
+                  </p>
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row gap-4 justify-center pt-4">
+                <Button
+                  onClick={handleBackToHome}
+                  variant="outline"
+                  className="flex items-center gap-2"
+                  data-testid="button-home"
+                >
+                  <Home className="h-4 w-4" />
+                  Back to Home
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </div>
@@ -92,31 +188,81 @@ export default function MlsPaymentSuccess() {
     );
   }
 
-  if (status === 'error') {
+  if (status === 'paid') {
     return (
       <div className="pt-16 sm:pt-20">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-          <Card className="text-center" data-testid="card-payment-error">
+          <Card className="text-center" data-testid="card-payment-success">
             <CardHeader>
               <div className="flex justify-center mb-4">
-                <XCircle className="h-12 w-12 text-red-500" />
+                {statusDisplay.icon}
               </div>
-              <CardTitle className="text-red-600">Payment Processing Failed</CardTitle>
+              <CardTitle className={`text-2xl font-bold ${statusDisplay.color}`}>
+                {statusDisplay.title}
+              </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <p className="text-muted-foreground">
-                {errorMessage}
+            <CardContent className="space-y-6">
+              <p className="text-lg text-gray-600 dark:text-gray-300">
+                {statusDisplay.description}
               </p>
-              <p className="text-sm text-muted-foreground">
-                If you believe this is an error, please contact our support team.
-              </p>
-              <div className="flex gap-4 justify-center">
-                <Button onClick={handleBackToHome} variant="outline" data-testid="button-back-home">
-                  <Home className="w-4 h-4 mr-2" />
+              
+              {orderData && (
+                <div className="bg-gray-50 dark:bg-gray-800 p-4 rounded-lg text-left">
+                  <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-2">Order Summary:</h3>
+                  <div className="space-y-1 text-sm text-gray-600 dark:text-gray-400">
+                    <p><span className="font-medium">Plan:</span> {orderData.plan.toUpperCase()}</p>
+                    <p><span className="font-medium">Amount Paid:</span> ${(orderData.priceCents / 100).toFixed(2)}</p>
+                    <p><span className="font-medium">Property:</span> {orderData.address}</p>
+                  </div>
+                </div>
+              )}
+
+              {orderData?.lsa?.pdfUrl && (
+                <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 p-4 rounded-lg">
+                  <h3 className="font-semibold text-green-800 dark:text-green-200 mb-2">📄 Listing Service Agreement</h3>
+                  <p className="text-sm text-green-700 dark:text-green-300 mb-3">
+                    Your Listing Service Agreement is ready for review and signature.
+                  </p>
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="border-green-600 text-green-600 hover:bg-green-50"
+                    data-testid="button-download-lsa"
+                  >
+                    <a href={orderData.lsa.pdfUrl} target="_blank" rel="noopener noreferrer">
+                      <FileText className="h-4 w-4 mr-2" />
+                      Download LSA
+                    </a>
+                  </Button>
+                </div>
+              )}
+
+              <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 p-4 rounded-lg">
+                <h3 className="font-semibold text-blue-800 dark:text-blue-200 mb-2">📧 What's Next?</h3>
+                <ul className="text-sm text-blue-700 dark:text-blue-300 text-left space-y-1">
+                  <li>• Check your email for detailed confirmation</li>
+                  <li>• Our team will contact you within 1 business day</li>
+                  <li>• Review and sign your Listing Service Agreement</li>
+                  <li>• We'll begin preparing your MLS listing</li>
+                </ul>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-4 justify-center pt-4">
+                <Button
+                  onClick={handleBackToHome}
+                  variant="outline"
+                  className="flex items-center gap-2"
+                  data-testid="button-home"
+                >
+                  <Home className="h-4 w-4" />
                   Back to Home
                 </Button>
-                <Button onClick={handleNewListing} data-testid="button-try-again">
-                  Try Again
+                <Button
+                  onClick={handleNewListing}
+                  className="flex items-center gap-2"
+                  data-testid="button-new-listing"
+                >
+                  Create Another Listing
                 </Button>
               </div>
             </CardContent>
@@ -126,50 +272,40 @@ export default function MlsPaymentSuccess() {
     );
   }
 
+  // Error state
   return (
     <div className="pt-16 sm:pt-20">
       <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <Card className="text-center" data-testid="card-payment-success">
+        <Card className="text-center" data-testid="card-payment-error">
           <CardHeader>
             <div className="flex justify-center mb-4">
-              <CheckCircle className="h-12 w-12 text-green-500" />
+              {statusDisplay.icon}
             </div>
-            <CardTitle className="text-green-600">Payment Successful!</CardTitle>
+            <CardTitle className={`text-2xl font-bold ${statusDisplay.color}`}>
+              {statusDisplay.title}
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-muted-foreground">
-              Thank you for your purchase! Your MLS listing order has been successfully created.
+            <p className="text-lg text-gray-600 dark:text-gray-300">
+              {statusDisplay.description}
             </p>
-            
-            {orderData && (
-              <div className="bg-muted p-4 rounded-lg text-left" data-testid="order-details">
-                <h3 className="font-semibold mb-2">Order Details:</h3>
-                <p className="text-sm text-muted-foreground">
-                  <strong>Order ID:</strong> {orderData.orderId}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  <strong>Status:</strong> Payment Confirmed
-                </p>
-              </div>
-            )}
 
-            <div className="space-y-2">
-              <p className="text-sm text-muted-foreground">
-                📧 Confirmation emails have been sent to your email address and our support team.
-              </p>
-              <p className="text-sm text-muted-foreground">
-                📋 Our team will begin processing your MLS listing request within 1-2 business days.
-              </p>
-            </div>
-
-            <div className="flex gap-4 justify-center pt-4">
-              <Button onClick={handleBackToHome} variant="outline" data-testid="button-home">
-                <Home className="w-4 h-4 mr-2" />
+            <div className="flex flex-col sm:flex-row gap-4 justify-center pt-4">
+              <Button
+                onClick={handleBackToHome}
+                variant="outline"
+                className="flex items-center gap-2"
+                data-testid="button-home"
+              >
+                <Home className="h-4 w-4" />
                 Back to Home
               </Button>
-              <Button onClick={handleNewListing} data-testid="button-new-listing">
-                <FileText className="w-4 h-4 mr-2" />
-                Create Another Listing
+              <Button
+                onClick={handleNewListing}
+                className="flex items-center gap-2"
+                data-testid="button-try-again"
+              >
+                Try Again
               </Button>
             </div>
           </CardContent>

@@ -73,6 +73,16 @@ const adminApiLimiter = rateLimit({
   keyGenerator: ipKeyGenerator, // Use official helper for proper IPv6 support
 });
 
+// MLS order limiter for MLS listing submissions
+const mlsOrderLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 5, // Limit MLS order submissions to 5 per IP per 10 minutes
+  message: { error: "Too many MLS order requests, please try again later." },
+  standardHeaders: 'draft-7', // Use draft-7 headers for proxy compatibility
+  legacyHeaders: false,
+  keyGenerator: ipKeyGenerator, // Use official helper for proper IPv6 support
+});
+
 // Audit logging helper
 async function createAuditLog(req: any, action: string) {
   try {
