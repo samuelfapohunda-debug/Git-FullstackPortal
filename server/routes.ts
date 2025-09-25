@@ -28,10 +28,17 @@ import morgan from 'morgan';
 const stripe = {
   checkout: {
     sessions: {
-      create: async (params: any) => ({
-        id: 'temp_session_' + nanoid(),
-        url: `https://checkout.stripe.com/temp_session_${nanoid()}`
-      }),
+      create: async (params: any) => {
+        const sessionId = 'temp_session_' + nanoid();
+        // For testing, redirect directly to our success page with session_id
+        const baseUrl = process.env.NODE_ENV === 'production' 
+          ? 'https://your-domain.com' 
+          : 'http://localhost:5000';
+        return {
+          id: sessionId,
+          url: `${baseUrl}/mls/payment-success?session_id=${sessionId}`
+        };
+      },
       retrieve: async (sessionId: string) => ({
         id: sessionId,
         payment_status: 'paid'
@@ -479,6 +486,54 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } else {
         res.status(500).json({ error: "Failed to create checkout session" });
       }
+    }
+  });
+
+  // POST /api/stripe/mls-payment-success - Handle MLS payment success
+  app.post("/api/stripe/mls-payment-success", publicApiLimiter, express.json(), async (req, res) => {
+    try {
+      const { session_id } = req.body;
+
+      if (!session_id) {
+        return res.status(400).json({ error: 'Session ID is required' });
+      }
+
+      // Retrieve session from mock Stripe
+      const session = await stripe.checkout.sessions.retrieve(session_id);
+
+      if (session.payment_status !== 'paid') {
+        return res.status(400).json({ error: 'Payment not completed' });
+      }
+
+      // Extract order data from session metadata (in real implementation)
+      // For mock, we'll create a basic order
+      const orderId = nanoid();
+      const mlsOrder = {
+        id: orderId,
+        plan: 'basic', // Default for mock
+        amount: 99, // Default for basic plan
+        status: 'paid',
+        stripeSessionId: session_id,
+        propertyAddress: 'Mock Property Address',
+        agentName: 'Mock Agent',
+        agentEmail: 'mock@example.com',
+        createdAt: new Date(),
+      };
+
+      // In real implementation, save to database
+      // await storage.createMlsOrder(mlsOrder);
+
+      // Send confirmation emails (mock)
+      console.log('Would send confirmation emails for MLS order:', orderId);
+
+      res.json({ 
+        success: true, 
+        orderId: orderId,
+        status: 'paid'
+      });
+    } catch (error) {
+      console.error('MLS payment success error:', error);
+      res.status(500).json({ error: 'Failed to process payment success' });
     }
   });
 

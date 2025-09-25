@@ -20,12 +20,18 @@ export default function MlsPaymentSuccess() {
         const sessionId = urlParams.get('session_id');
         const tempOrderId = urlParams.get('temp_order_id');
 
-        if (!sessionId || !tempOrderId) {
+        if (!sessionId) {
           throw new Error('Missing payment session information');
         }
 
-        // Call the backend to process the successful payment
-        const response = await fetch(`/api/mls/orders/payment-success?session_id=${sessionId}&temp_order_id=${tempOrderId}`);
+        // Call the backend to process the successful payment using Stripe endpoint
+        const response = await fetch('/api/stripe/mls-payment-success', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ session_id: sessionId }),
+        });
         
         if (!response.ok) {
           const errorData = await response.json();
