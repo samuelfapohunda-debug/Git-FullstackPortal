@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { ProRequest, Note, AuditEvent, AdminProRequestFilters } from "@shared/schema";
+import { ProRequest, Note, AuditEvent, AdminProRequestFilters, MlsOrder, MlsOrderFilters } from "@shared/schema";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,6 +38,24 @@ const urgencyColors = {
   flexible: "bg-green-500"
 };
 
+const mlsStatusColors = {
+  info_saved: "bg-blue-500",
+  payment_pending: "bg-yellow-500",
+  paid: "bg-green-500",
+  needs_info: "bg-red-500",
+  in_review: "bg-orange-500",
+  approved: "bg-green-500",
+  submitted_to_mls: "bg-purple-500",
+  live: "bg-green-600",
+  canceled: "bg-gray-500"
+};
+
+const mlsPlanColors = {
+  basic: "bg-blue-500",
+  premium: "bg-purple-500",
+  full_service: "bg-gold-500"
+};
+
 export default function AdminDashboard() {
   const [token, setToken] = useState<string>("");
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
@@ -58,6 +76,23 @@ export default function AdminDashboard() {
     sortBy: "createdAt",
     sortDir: "desc"
   });
+
+  // MLS Filters state
+  const [mlsFilters, setMlsFilters] = useState<MlsOrderFilters>({
+    status: [],
+    plan: [],
+    city: "",
+    state: "",
+    zip: "",
+    email: "",
+    q: "",
+    page: 1,
+    pageSize: 25,
+    sortBy: "createdAt",
+    sortDir: "desc"
+  });
+
+  const [activeTab, setActiveTab] = useState<'pro-requests' | 'mls-orders'>('pro-requests');
 
   const { toast } = useToast();
 
@@ -182,6 +217,48 @@ export default function AdminDashboard() {
 
       if (!response.ok) {
         throw new Error("Failed to fetch requests");
+      }
+
+      return response.json();
+    },
+    enabled: isAuthenticated && !!token,
+  });
+
+  // MLS orders data query
+  const { data: mlsOrdersData, isLoading: mlsOrdersLoading } = useQuery({
+    queryKey: ["/api/admin/mls/orders", mlsFilters],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (mlsFilters.status && mlsFilters.status.length > 0) {
+        mlsFilters.status.forEach(s => params.append("status", s));
+      }
+      if (mlsFilters.plan && mlsFilters.plan.length > 0) {
+        mlsFilters.plan.forEach(p => params.append("plan", p));
+      }
+      if (mlsFilters.city) params.set("city", mlsFilters.city);
+      if (mlsFilters.state) params.set("state", mlsFilters.state);
+      if (mlsFilters.zip) params.set("zip", mlsFilters.zip);
+      if (mlsFilters.email) params.set("email", mlsFilters.email);
+      if (mlsFilters.q) params.set("q", mlsFilters.q);
+      params.set("page", mlsFilters.page.toString());
+      params.set("pageSize", mlsFilters.pageSize.toString());
+      params.set("sortBy", mlsFilters.sortBy);
+      params.set("sortDir", mlsFilters.sortDir);
+
+      const response = await fetch(`/api/admin/mls/orders?${params}`, {
+        headers: {
+          "Authorization": `Bearer ${token}`
+        }
+      });
+
+      if (response.status === 401) {
+        setIsAuthenticated(false);
+        localStorage.removeItem("adminToken");
+        throw new Error("Unauthorized");
+      }
+
+      if (!response.ok) {
+        throw new Error("Failed to fetch MLS orders");
       }
 
       return response.json();
@@ -372,9 +449,29 @@ export default function AdminDashboard() {
       <div className="bg-white dark:bg-gray-800 shadow-sm border-b">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center py-4">
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-              Request a Pro Dashboard
-            </h1>
+            <div>
+              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+                Admin Dashboard
+              </h1>
+              <div className="flex space-x-1 mt-2">
+                <Button 
+                  variant={activeTab === 'pro-requests' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setActiveTab('pro-requests')}
+                  data-testid="tab-pro-requests"
+                >
+                  Pro Requests
+                </Button>
+                <Button 
+                  variant={activeTab === 'mls-orders' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setActiveTab('mls-orders')}
+                  data-testid="tab-mls-orders"
+                >
+                  MLS Orders
+                </Button>
+              </div>
+            </div>
             <Button variant="outline" onClick={handleLogout} data-testid="button-admin-logout">
               Sign Out
             </Button>
@@ -383,64 +480,66 @@ export default function AdminDashboard() {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* KPI Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          <Card>
+        {activeTab === 'pro-requests' && (
+          <>
+            {/* KPI Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+              <Card>
             <CardContent className="p-6">
               <div className="flex items-center">
                 <div className="flex-shrink-0">
                   <AlertCircle className="h-8 w-8 text-blue-500" />
                 </div>
-                <div className="ml-4">
-                  <p className="text-sm font-medium text-gray-500 dark:text-gray-400">New</p>
-                  <p className="text-2xl font-semibold text-gray-900 dark:text-white">{kpis.new}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+                    <div className="ml-4">
+                      <p className="text-sm font-medium text-gray-500 dark:text-gray-400">New</p>
+                      <p className="text-2xl font-semibold text-gray-900 dark:text-white">{kpis.new}</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
 
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center">
-                <div className="flex-shrink-0">
-                  <User className="h-8 w-8 text-yellow-500" />
+              <Card>
+                <CardContent className="p-6">
+                  <div className="flex items-center">
+                    <div className="flex-shrink-0">
+                      <User className="h-8 w-8 text-yellow-500" />
                 </div>
-                <div className="ml-4">
-                  <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Assigned</p>
-                  <p className="text-2xl font-semibold text-gray-900 dark:text-white">{kpis.assigned}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+                    <div className="ml-4">
+                      <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Assigned</p>
+                      <p className="text-2xl font-semibold text-gray-900 dark:text-white">{kpis.assigned}</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
 
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center">
-                <div className="flex-shrink-0">
-                  <Clock className="h-8 w-8 text-orange-500" />
+              <Card>
+                <CardContent className="p-6">
+                  <div className="flex items-center">
+                    <div className="flex-shrink-0">
+                      <Clock className="h-8 w-8 text-orange-500" />
                 </div>
-                <div className="ml-4">
-                  <p className="text-sm font-medium text-gray-500 dark:text-gray-400">In Progress</p>
-                  <p className="text-2xl font-semibold text-gray-900 dark:text-white">{kpis.inProgress}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+                    <div className="ml-4">
+                      <p className="text-sm font-medium text-gray-500 dark:text-gray-400">In Progress</p>
+                      <p className="text-2xl font-semibold text-gray-900 dark:text-white">{kpis.inProgress}</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
 
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center">
-                <div className="flex-shrink-0">
-                  <CheckCircle className="h-8 w-8 text-green-500" />
+              <Card>
+                <CardContent className="p-6">
+                  <div className="flex items-center">
+                    <div className="flex-shrink-0">
+                      <CheckCircle className="h-8 w-8 text-green-500" />
                 </div>
-                <div className="ml-4">
-                  <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Completed (7d)</p>
-                  <p className="text-2xl font-semibold text-gray-900 dark:text-white">{kpis.completed}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+                    <div className="ml-4">
+                      <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Completed (7d)</p>
+                      <p className="text-2xl font-semibold text-gray-900 dark:text-white">{kpis.completed}</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
 
         {/* Filters */}
         <Card className="mb-6">
@@ -665,9 +764,10 @@ export default function AdminDashboard() {
             )}
           </CardContent>
         </Card>
-      </div>
+          </>
+        )}
 
-      {/* Request Detail Drawer */}
+        {/* Request Detail Drawer */}
       {selectedRequest && (
         <Dialog open={!!selectedRequest} onOpenChange={() => setSelectedRequest(null)}>
           <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
@@ -873,6 +973,208 @@ export default function AdminDashboard() {
           </DialogContent>
         </Dialog>
       )}
+
+        {activeTab === 'mls-orders' && (
+          <div className="space-y-6">
+            {/* MLS Orders Filters */}
+            <Card>
+              <CardContent className="p-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      Status
+                    </label>
+                    <select
+                      multiple
+                      value={mlsFilters.status}
+                      onChange={(e) => setMlsFilters({ 
+                        ...mlsFilters, 
+                        status: Array.from(e.target.selectedOptions, option => option.value),
+                        page: 1
+                      })}
+                      className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-800"
+                      data-testid="filter-mls-status"
+                    >
+                      <option value="info_saved">Info Saved</option>
+                      <option value="payment_pending">Payment Pending</option>
+                      <option value="paid">Paid</option>
+                      <option value="needs_info">Needs Info</option>
+                      <option value="in_review">In Review</option>
+                      <option value="approved">Approved</option>
+                      <option value="submitted_to_mls">Submitted to MLS</option>
+                      <option value="live">Live</option>
+                      <option value="canceled">Canceled</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      Plan
+                    </label>
+                    <select
+                      multiple
+                      value={mlsFilters.plan}
+                      onChange={(e) => setMlsFilters({ 
+                        ...mlsFilters, 
+                        plan: Array.from(e.target.selectedOptions, option => option.value),
+                        page: 1
+                      })}
+                      className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-800"
+                      data-testid="filter-mls-plan"
+                    >
+                      <option value="basic">Basic ($99)</option>
+                      <option value="premium">Premium ($299)</option>
+                      <option value="full_service">Full Service ($999)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      Search
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Search orders..."
+                      value={mlsFilters.q || ''}
+                      onChange={(e) => setMlsFilters({ ...mlsFilters, q: e.target.value, page: 1 })}
+                      className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-800"
+                      data-testid="input-mls-search"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                      Actions
+                    </label>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setMlsFilters({
+                        status: [],
+                        plan: [],
+                        city: '',
+                        state: '',
+                        zip: '',
+                        email: '',
+                        q: '',
+                        page: 1,
+                        pageSize: 20,
+                        sortBy: 'createdAt',
+                        sortDir: 'desc'
+                      })}
+                      data-testid="button-clear-mls-filters"
+                    >
+                      Clear Filters
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* MLS Orders List */}
+            <Card>
+              <CardContent className="p-6">
+                {mlsOrdersLoading ? (
+                  <div className="flex items-center justify-center py-8">
+                    <div className="text-gray-500">Loading MLS orders...</div>
+                  </div>
+                ) : mlsOrdersData?.orders?.length === 0 ? (
+                  <div className="text-center py-8">
+                    <div className="text-gray-500 mb-2">No MLS orders found</div>
+                    <p className="text-sm text-gray-400">
+                      Try adjusting your filters or check back later for new orders.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead>
+                        <tr className="border-b border-gray-200 dark:border-gray-700">
+                          <th className="text-left py-3 px-2 font-medium text-gray-700 dark:text-gray-300">Order</th>
+                          <th className="text-left py-3 px-2 font-medium text-gray-700 dark:text-gray-300">Contact</th>
+                          <th className="text-left py-3 px-2 font-medium text-gray-700 dark:text-gray-300">Property</th>
+                          <th className="text-left py-3 px-2 font-medium text-gray-700 dark:text-gray-300">Plan</th>
+                          <th className="text-left py-3 px-2 font-medium text-gray-700 dark:text-gray-300">Status</th>
+                          <th className="text-left py-3 px-2 font-medium text-gray-700 dark:text-gray-300">Created</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {mlsOrdersData?.orders?.map((order: any) => (
+                          <tr key={order.id} className="border-b border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800">
+                            <td className="py-3 px-2">
+                              <div className="font-medium text-gray-900 dark:text-white">#{order.id}</div>
+                              <div className="text-sm text-gray-600 dark:text-gray-400">
+                                {order.stripeSessionId ? 'Paid' : 'Pending Payment'}
+                              </div>
+                            </td>
+                            <td className="py-3 px-2">
+                              <div className="font-medium text-gray-900 dark:text-white">{order.contactName}</div>
+                              <div className="text-sm text-gray-600 dark:text-gray-400">{order.contactEmail}</div>
+                              <div className="text-sm text-gray-600 dark:text-gray-400">{order.contactPhone}</div>
+                            </td>
+                            <td className="py-3 px-2">
+                              <div className="font-medium text-gray-900 dark:text-white">{order.propertyAddress}</div>
+                              <div className="text-sm text-gray-600 dark:text-gray-400">
+                                {order.propertyCity}, {order.propertyState} {order.propertyZip}
+                              </div>
+                              <div className="text-sm text-gray-600 dark:text-gray-400">
+                                {order.propertyType} • ${order.listPrice?.toLocaleString()}
+                              </div>
+                            </td>
+                            <td className="py-3 px-2">
+                              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium text-white ${mlsPlanColors[order.selectedPlan] || 'bg-gray-500'}`}>
+                                {order.selectedPlan.replace('_', ' ').toUpperCase()}
+                              </span>
+                            </td>
+                            <td className="py-3 px-2">
+                              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium text-white ${mlsStatusColors[order.status] || 'bg-gray-500'}`}>
+                                {order.status.replace('_', ' ').toUpperCase()}
+                              </span>
+                            </td>
+                            <td className="py-3 px-2 text-sm text-gray-600 dark:text-gray-400">
+                              {new Date(order.createdAt).toLocaleDateString()}
+                              <div className="text-xs text-gray-500">
+                                {new Date(order.createdAt).toLocaleTimeString()}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {mlsOrdersData?.orders?.length > 0 && (
+                  <div className="flex items-center justify-between pt-4">
+                    <div className="text-sm text-gray-500">
+                      Showing {((mlsFilters.page - 1) * mlsFilters.pageSize) + 1} to{" "}
+                      {Math.min(mlsFilters.page * mlsFilters.pageSize, mlsOrdersData?.total || 0)} of{" "}
+                      {mlsOrdersData?.total || 0} results
+                    </div>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={mlsFilters.page <= 1}
+                        onClick={() => setMlsFilters({ ...mlsFilters, page: mlsFilters.page - 1 })}
+                        data-testid="button-mls-prev-page"
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={mlsFilters.page >= Math.ceil((mlsOrdersData?.total || 0) / mlsFilters.pageSize)}
+                        onClick={() => setMlsFilters({ ...mlsFilters, page: mlsFilters.page + 1 })}
+                        data-testid="button-mls-next-page"
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
