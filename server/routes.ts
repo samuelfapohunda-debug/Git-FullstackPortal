@@ -1744,56 +1744,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const validatedData = createMlsOrderSchema.parse(req.body);
       
-      // Price mapping based on plan (in cents)
-      const priceCents = validatedData.plan === 'basic' ? 9900 : 
-                        validatedData.plan === 'premium' ? 29900 : 99900;
-      
       // Create a unique order ID for tracking
       const tempOrderId = nanoid();
       
       // Store the order data temporarily (will be completed after payment)
-      // In a real app, you might store this in a temporary table or cache
       const tempOrderData = {
         ...validatedData,
         tempOrderId,
-        priceCents,
         status: 'pending_payment',
         createdAt: new Date()
       };
       
-      // For now, store in memory (in production, use Redis or database)
+      // Store in memory (in production, use Redis or database)
       if (!global.pendingMlsOrders) {
         global.pendingMlsOrders = new Map();
       }
       global.pendingMlsOrders.set(tempOrderId, tempOrderData);
       
-      // Create Stripe checkout session
-      const session = await stripe.checkout.sessions.create({
-        line_items: [
-          {
-            price_data: {
-              currency: 'usd',
-              product_data: {
-                name: `Flat Fee MLS Listing - ${validatedData.plan.charAt(0).toUpperCase() + validatedData.plan.slice(1)}`,
-                description: `MLS listing for ${validatedData.street}, ${validatedData.city}, ${validatedData.state}`,
-              },
-              unit_amount: priceCents,
-            },
-            quantity: 1,
-          },
-        ],
-        mode: 'payment',
-        success_url: `${req.protocol}://${req.get('host')}/mls/payment-success?session_id={CHECKOUT_SESSION_ID}&temp_order_id=${tempOrderId}`,
-        cancel_url: `${req.protocol}://${req.get('host')}/mls?canceled=true`,
-        metadata: {
-          tempOrderId,
-          plan: validatedData.plan,
-          email: validatedData.email,
-        },
-      });
+      // Direct Stripe checkout links based on plan
+      const stripeLinks = {
+        basic: 'https://buy.stripe.com/test_8x25kFgOY03Pbpn7dPgIo04',
+        premium: 'https://buy.stripe.com/test_9B68wR9mw3g19hfbu5gIo05',
+        full: 'https://buy.stripe.com/test_14A7sN0Q06sdgJH9lXgIo06'
+      };
+      
+      const checkoutUrl = stripeLinks[validatedData.plan as keyof typeof stripeLinks];
+      
+      if (!checkoutUrl) {
+        return res.status(400).json({ error: "Invalid pricing plan" });
+      }
 
       res.json({ 
-        checkoutUrl: session.url,
+        checkoutUrl,
         tempOrderId 
       });
     } catch (error: any) {
