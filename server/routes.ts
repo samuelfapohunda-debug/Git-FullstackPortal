@@ -20,31 +20,16 @@ import { createRequire } from 'module';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import morgan from 'morgan';
 
-// Initialize Stripe - temporarily commented out to debug import issue
-// const require = createRequire(import.meta.url);
-// const Stripe = require('stripe');
-// const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-//   apiVersion: '2024-06-20',
-// });
+// Initialize Stripe
+import Stripe from 'stripe';
 
-// Temporary placeholder for Stripe - will fix the import issue
-const stripe = {
-  checkout: {
-    sessions: {
-      create: async (params: any) => {
-        // Extract the success URL from params and return it directly for testing
-        const successUrl = params.success_url || 'http://localhost:5000/setup/success';
-        return { 
-          id: 'temp_session_id', 
-          url: successUrl.replace('{CHECKOUT_SESSION_ID}', 'temp_session_id')
-        };
-      }
-    }
-  },
-  webhooks: {
-    constructEvent: (body: any, sig: any, secret: any) => ({ type: 'test', data: { object: {} } })
-  }
-};
+if (!process.env.STRIPE_SECRET_KEY) {
+  throw new Error('Missing required Stripe secret: STRIPE_SECRET_KEY');
+}
+
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
+  apiVersion: '2024-06-20',
+});
 
 // Rate limiters
 const publicApiLimiter = rateLimit({
@@ -1681,6 +1666,204 @@ export async function registerRoutes(app: Express): Promise<Server> {
           error: "Failed to save property information" 
         });
       }
+    }
+  });
+
+  // POST /api/mls/orders/checkout - Create Stripe checkout session for MLS orders
+  app.post("/api/mls/orders/checkout", publicApiLimiter, async (req, res) => {
+    await createAuditLog(req, '/api/mls/orders/checkout');
+    try {
+      const validatedData = createMlsOrderSchema.parse(req.body);
+      
+      // Price mapping based on plan (in cents)
+      const priceCents = validatedData.plan === 'basic' ? 9900 : 
+                        validatedData.plan === 'premium' ? 29900 : 99900;
+      
+      // Create a unique order ID for tracking
+      const tempOrderId = nanoid();
+      
+      // Store the order data temporarily (will be completed after payment)
+      // In a real app, you might store this in a temporary table or cache
+      const tempOrderData = {
+        ...validatedData,
+        tempOrderId,
+        priceCents,
+        status: 'pending_payment',
+        createdAt: new Date()
+      };
+      
+      // For now, store in memory (in production, use Redis or database)
+      if (!global.pendingMlsOrders) {
+        global.pendingMlsOrders = new Map();
+      }
+      global.pendingMlsOrders.set(tempOrderId, tempOrderData);
+      
+      // Create Stripe checkout session
+      const session = await stripe.checkout.sessions.create({
+        line_items: [
+          {
+            price_data: {
+              currency: 'usd',
+              product_data: {
+                name: `Flat Fee MLS Listing - ${validatedData.plan.charAt(0).toUpperCase() + validatedData.plan.slice(1)}`,
+                description: `MLS listing for ${validatedData.street}, ${validatedData.city}, ${validatedData.state}`,
+              },
+              unit_amount: priceCents,
+            },
+            quantity: 1,
+          },
+        ],
+        mode: 'payment',
+        success_url: `${req.protocol}://${req.get('host')}/mls/payment-success?session_id={CHECKOUT_SESSION_ID}&temp_order_id=${tempOrderId}`,
+        cancel_url: `${req.protocol}://${req.get('host')}/mls?canceled=true`,
+        metadata: {
+          tempOrderId,
+          plan: validatedData.plan,
+          email: validatedData.email,
+        },
+      });
+
+      res.json({ 
+        checkoutUrl: session.url,
+        tempOrderId 
+      });
+    } catch (error: any) {
+      console.error("MLS checkout session creation error:", error);
+      if (error?.name === 'ZodError') {
+        res.status(400).json({ 
+          error: "Invalid property data", 
+          details: error.errors 
+        });
+      } else {
+        res.status(500).json({ 
+          error: "Failed to create payment session" 
+        });
+      }
+    }
+  });
+
+  // GET /api/mls/orders/payment-success - Handle successful payment and create order
+  app.get("/api/mls/orders/payment-success", publicApiLimiter, async (req, res) => {
+    await createAuditLog(req, '/api/mls/orders/payment-success');
+    try {
+      const { session_id, temp_order_id } = req.query;
+      
+      if (!session_id || !temp_order_id) {
+        return res.status(400).json({ error: "Missing session or order ID" });
+      }
+      
+      // Verify payment with Stripe
+      const session = await stripe.checkout.sessions.retrieve(session_id as string);
+      
+      if (session.payment_status !== 'paid') {
+        return res.status(400).json({ error: "Payment not completed" });
+      }
+      
+      // Get the stored order data
+      const tempOrderData = global.pendingMlsOrders?.get(temp_order_id as string);
+      if (!tempOrderData) {
+        return res.status(404).json({ error: "Order data not found" });
+      }
+      
+      // Create the actual MLS order
+      const mlsOrder = await storage.createMlsOrder({
+        plan: tempOrderData.plan,
+        street: tempOrderData.street,
+        unit: tempOrderData.unit,
+        city: tempOrderData.city,
+        state: tempOrderData.state,
+        zip: tempOrderData.zip,
+        email: tempOrderData.email,
+        phone: tempOrderData.phone,
+        photos: tempOrderData.photos || [],
+        notes: tempOrderData.notes,
+        consentTerms: tempOrderData.consentTerms,
+        status: 'paid', // Mark as paid since payment is confirmed
+        priceCents: tempOrderData.priceCents,
+        stripeSessionId: session_id as string
+      });
+
+      // Create audit event for order creation
+      await storage.createMlsAuditEvent({
+        orderId: mlsOrder.id,
+        actor: 'customer',
+        type: 'payment_completed',
+        data: {
+          plan: tempOrderData.plan,
+          email: tempOrderData.email,
+          stripeSessionId: session_id,
+          priceCents: tempOrderData.priceCents
+        }
+      });
+
+      // Send notification email to support@upkeepqr.com
+      try {
+        const emailSuccess = await sendMlsOrderNotification({
+          id: mlsOrder.id,
+          plan: tempOrderData.plan,
+          price: mlsOrder.priceCents,
+          status: mlsOrder.status,
+          address: tempOrderData.street + (tempOrderData.unit ? ` ${tempOrderData.unit}` : ''),
+          city: tempOrderData.city,
+          state: tempOrderData.state,
+          zip: tempOrderData.zip,
+          property_type: 'Not specified',
+          bedrooms: 'Not specified',
+          bathrooms: 'Not specified',
+          square_feet: 'Not specified',
+          customer_name: 'Not provided',
+          customer_email: tempOrderData.email,
+          customer_phone: tempOrderData.phone,
+          created_at: mlsOrder.createdAt,
+          notes: tempOrderData.notes || '',
+          photos: tempOrderData.photos || []
+        });
+        
+        if (emailSuccess) {
+          console.log(`✅ MLS order notification sent for paid order ${mlsOrder.id}`);
+        }
+      } catch (emailError) {
+        console.error('Email notification error:', emailError);
+      }
+
+      // Send confirmation email to customer
+      try {
+        const customerEmailSuccess = await sendMlsOrderConfirmation({
+          id: mlsOrder.id,
+          plan: tempOrderData.plan,
+          price: mlsOrder.priceCents,
+          status: mlsOrder.status,
+          address: tempOrderData.street + (tempOrderData.unit ? ` ${tempOrderData.unit}` : ''),
+          city: tempOrderData.city,
+          state: tempOrderData.state,
+          zip: tempOrderData.zip,
+          customer_email: tempOrderData.email,
+          customer_phone: tempOrderData.phone,
+          created_at: mlsOrder.createdAt,
+          notes: tempOrderData.notes || '',
+          photos: tempOrderData.photos || []
+        });
+        
+        if (customerEmailSuccess) {
+          console.log(`✅ MLS order confirmation sent to customer ${tempOrderData.email} for paid order ${mlsOrder.id}`);
+        }
+      } catch (customerEmailError) {
+        console.error('Customer confirmation email error:', customerEmailError);
+      }
+      
+      // Clean up temporary data
+      global.pendingMlsOrders?.delete(temp_order_id as string);
+      
+      res.json({
+        success: true,
+        orderId: mlsOrder.id,
+        message: "Payment successful and order created!"
+      });
+    } catch (error: any) {
+      console.error("Payment success processing error:", error);
+      res.status(500).json({ 
+        error: "Failed to process successful payment" 
+      });
     }
   });
 

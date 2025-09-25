@@ -102,22 +102,26 @@ export default function MLS() {
         ...data,
         photos: uploadedPhotos
       };
-      await apiRequest('POST', '/api/mls/orders', submissionData);
-      toast({
-        title: "Information Saved",
-        description: "We've saved your details; after payment we'll email next steps.",
-      });
-      form.reset();
-      setUploadedPhotos([]);
+      
+      // Create Stripe checkout session
+      const response = await apiRequest('POST', '/api/mls/orders/checkout', submissionData);
+      const responseData = await response.json();
+      
+      if (responseData.checkoutUrl) {
+        // Redirect to Stripe checkout
+        window.location.href = responseData.checkoutUrl;
+      } else {
+        throw new Error('No checkout URL received');
+      }
     } catch (error: any) {
       toast({
         title: "Error",
-        description: error.message || "Failed to save information",
+        description: error.message || "Failed to create payment session",
         variant: "destructive"
       });
-    } finally {
       setIsSubmitting(false);
     }
+    // Don't reset isSubmitting here since we're redirecting
   };
 
   const handleGetUploadParameters = async (file: any) => {
