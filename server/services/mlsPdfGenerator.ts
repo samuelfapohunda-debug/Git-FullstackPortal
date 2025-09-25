@@ -3,27 +3,6 @@ import fs from 'fs';
 import path from 'path';
 import { MlsOrder } from '@shared/schema';
 
-interface LSAData {
-  agreementDate: string;
-  fullName: string;
-  email: string;
-  phoneNumber: string;
-  propertyAddress: string;
-  city: string;
-  state: string;
-  zipCode: string;
-  propertyType: string;
-  bedrooms: number;
-  bathrooms: number;
-  squareFootage: number;
-  listingPrice: number;
-  packageType: string;
-  serviceFee: number;
-  paymentStatus: string;
-  orderId: string;
-  generatedDate: string;
-}
-
 export class MlsPdfGenerator {
   static async generateLSA(orderData: MlsOrder): Promise<Buffer> {
     return new Promise((resolve, reject) => {
@@ -66,12 +45,16 @@ export class MlsPdfGenerator {
     });
   }
 
-  private static generatePDFContent(doc: PDFDocument, orderData: MlsOrder) {
+  private static generatePDFContent(doc: typeof PDFDocument, orderData: MlsOrder) {
     const currentDate = new Date().toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'long',
       day: 'numeric'
     });
+
+    // Calculate service fee from price in cents
+    const serviceFee = (orderData.priceCents / 100).toFixed(2);
+    const propertyAddress = orderData.unit ? `${orderData.street}, ${orderData.unit}` : orderData.street;
 
     // Header
     doc.fontSize(20).font('Helvetica-Bold')
@@ -98,10 +81,10 @@ export class MlsPdfGenerator {
        .text('Parties')
        .font('Helvetica')
        .text(`Service Provider: UpKeepQR`)
-       .text(`Client/Property Owner: ${orderData.fullName}`)
+       .text(`Client/Property Owner: [Customer Name]`)
        .text('Contact Information:')
        .text(`  Email: ${orderData.email}`)
-       .text(`  Phone: ${orderData.phoneNumber}`)
+       .text(`  Phone: ${orderData.phone}`)
        .moveDown();
 
     // Property Information
@@ -110,15 +93,15 @@ export class MlsPdfGenerator {
        .font('Helvetica');
     
     const propertyInfo = [
-      `Property Address: ${orderData.propertyAddress}`,
+      `Property Address: ${propertyAddress}`,
       `City: ${orderData.city}`,
       `State: ${orderData.state}`,
-      `ZIP Code: ${orderData.zipCode}`,
-      `Property Type: ${orderData.propertyType}`,
-      `Bedrooms: ${orderData.bedrooms}`,
-      `Bathrooms: ${orderData.bathrooms}`,
-      `Square Footage: ${orderData.squareFootage?.toLocaleString() || 'N/A'} sq ft`,
-      `Listing Price: $${orderData.listingPrice?.toLocaleString() || 'N/A'}`
+      `ZIP Code: ${orderData.zip}`,
+      `Property Type: [To be determined during review]`,
+      `Bedrooms: [To be determined during review]`,
+      `Bathrooms: [To be determined during review]`,
+      `Square Footage: [To be determined during review]`,
+      `Listing Price: [To be determined during review]`
     ];
 
     propertyInfo.forEach(info => {
@@ -130,10 +113,10 @@ export class MlsPdfGenerator {
     doc.font('Helvetica-Bold')
        .text('Service Package Details')
        .font('Helvetica')
-       .text(`Service Tier: ${orderData.packageType}`)
-       .text(`Service Fee: $${orderData.serviceFee}`)
-       .text(`Payment Status: ${orderData.paymentStatus}`)
-       .text(`Order ID: ${orderData.orderId}`)
+       .text(`Service Tier: ${orderData.plan}`)
+       .text(`Service Fee: $${serviceFee}`)
+       .text(`Payment Status: ${orderData.status}`)
+       .text(`Order ID: ${orderData.id}`)
        .moveDown();
 
     // Services Included
@@ -141,7 +124,7 @@ export class MlsPdfGenerator {
        .text('Services Included')
        .font('Helvetica');
 
-    const services = this.getServicesForPackage(orderData.packageType);
+    const services = this.getServicesForPackage(orderData.plan);
     services.forEach(service => {
       doc.text(`• ${service}`);
     });
@@ -166,7 +149,7 @@ export class MlsPdfGenerator {
       },
       {
         title: '3. Payment Terms',
-        content: `Payment of $${orderData.serviceFee} is required in full before listing services begin. This is a flat fee and no additional MLS or administrative fees will be charged.`
+        content: `Payment of $${serviceFee} is required in full before listing services begin. This is a flat fee and no additional MLS or administrative fees will be charged.`
       },
       {
         title: '4. Listing Duration',
@@ -205,7 +188,7 @@ export class MlsPdfGenerator {
     const signatureY = doc.y;
     doc.text('_________________________________', 50, signatureY + 50)
        .text('Client Signature', 50, signatureY + 70)
-       .text(orderData.fullName, 50, signatureY + 85)
+       .text('[Customer Name]', 50, signatureY + 85)
        .text('Date: _________________', 50, signatureY + 100);
 
     doc.text('_________________________________', 300, signatureY + 50)
@@ -216,7 +199,7 @@ export class MlsPdfGenerator {
     // Footer
     doc.moveDown(3)
        .fontSize(10)
-       .text(`This agreement was generated electronically on ${currentDate} for Order ID: ${orderData.orderId}`, { align: 'center' })
+       .text(`This agreement was generated electronically on ${currentDate} for Order ID: ${orderData.id}`, { align: 'center' })
        .text('For questions or support, contact info@upkeepqr.com', { align: 'center' });
   }
 
@@ -238,7 +221,7 @@ export class MlsPdfGenerator {
           'Social media promotion',
           'Listing syndication to major real estate websites'
         ];
-      case 'full-service':
+      case 'full_service':
         return [
           'All Premium services',
           'Professional photography session',
