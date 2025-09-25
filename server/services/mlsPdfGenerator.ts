@@ -237,4 +237,22 @@ export class MlsPdfGenerator {
   }
 }
 
+// Wrapper function for compatibility with webhook handler
+export async function generateListingServiceAgreement(order: MlsOrder): Promise<{ pdfUrl?: string; buffer?: Buffer } | null> {
+  try {
+    // Generate the PDF buffer
+    const pdfBuffer = await MlsPdfGenerator.generateLSA(order);
+    
+    // TODO: Upload to object storage and get public URL
+    // For now, return the buffer - this will be enhanced when object storage is integrated
+    return {
+      buffer: pdfBuffer,
+      pdfUrl: undefined // Will be set when object storage upload is implemented
+    };
+  } catch (error) {
+    console.error('Error generating LSA:', error);
+    return null;
+  }
+}
+
 export default MlsPdfGenerator;
