@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Listing Service Agreement</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            line-height: 1.6;
+            color: #333;
+        }
+        
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            border-bottom: 2px solid #333;
+            padding-bottom: 20px;
+        }
+        
+        .company-info {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        .agreement-title {
+            font-size: 20px;
+            font-weight: bold;
+            text-transform: uppercase;
+            margin: 20px 0;
+        }
+        
+        .section {
+            margin-bottom: 25px;
+        }
+        
+        .section-title {
+            font-weight: bold;
+            font-size: 16px;
+            margin-bottom: 10px;
+            text-decoration: underline;
+        }
+        
+        .property-details {
+            background-color: #f5f5f5;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+        }
+        
+        .detail-row {
+            display: flex;
+            margin-bottom: 8px;
+        }
+        
+        .detail-label {
+            font-weight: bold;
+            min-width: 120px;
+        }
+        
+        .pricing-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+        }
+        
+        .pricing-table th,
+        .pricing-table td {
+            border: 1px solid #ddd;
+            padding: 10px;
+            text-align: left;
+        }
+        
+        .pricing-table th {
+            background-color: #f2f2f2;
+            font-weight: bold;
+        }
+        
+        .signature-section {
+            margin-top: 40px;
+            page-break-inside: avoid;
+        }
+        
+        .signature-line {
+            margin: 30px 0;
+            padding-top: 30px;
+        }
+        
+        .signature-line::before {
+            content: '';
+            display: block;
+            width: 300px;
+            border-top: 1px solid #333;
+            margin-bottom: 5px;
+        }
+        
+        .page-break {
+            page-break-before: always;
+        }
+        
+        @media print {
+            body {
+                margin: 0;
+                padding: 20px;
+            }
+            .page-break {
+                page-break-before: always;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="company-info">
+            <h1>UpKeepQR</h1>
+            <p>Professional Real Estate Services</p>
+            <p>Email: info@upkeepqr.com | Phone: (555) 123-4567</p>
+        </div>
+        <div class="agreement-title">Flat-Fee MLS Listing Service Agreement</div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">Agreement Date</div>
+        <p>This agreement is executed on {{agreementDate}}.</p>
+    </div>
+
+    <div class="section">
+        <div class="section-title">Parties</div>
+        <p><strong>Service Provider:</strong> UpKeepQR</p>
+        <p><strong>Client/Property Owner:</strong> {{fullName}}</p>
+        <p><strong>Contact Information:</strong></p>
+        <div style="margin-left: 20px;">
+            <p>Email: {{email}}</p>
+            <p>Phone: {{phoneNumber}}</p>
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">Property Information</div>
+        <div class="property-details">
+            <div class="detail-row">
+                <span class="detail-label">Property Address:</span>
+                <span>{{propertyAddress}}</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">City:</span>
+                <span>{{city}}</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">State:</span>
+                <span>{{state}}</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">ZIP Code:</span>
+                <span>{{zipCode}}</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Property Type:</span>
+                <span>{{propertyType}}</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Bedrooms:</span>
+                <span>{{bedrooms}}</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Bathrooms:</span>
+                <span>{{bathrooms}}</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Square Footage:</span>
+                <span>{{squareFootage}} sq ft</span>
+            </div>
+            <div class="detail-row">
+                <span class="detail-label">Listing Price:</span>
+                <span>${{listingPrice}}</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">Service Package Details</div>
+        <table class="pricing-table">
+            <tr>
+                <th>Service Tier</th>
+                <th>{{packageType}}</th>
+            </tr>
+            <tr>
+                <td>Service Fee</td>
+                <td>${{serviceFee}}</td>
+            </tr>
+            <tr>
+                <td>Payment Status</td>
+                <td>{{paymentStatus}}</td>
+            </tr>
+            <tr>
+                <td>Order ID</td>
+                <td>{{orderId}}</td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="section">
+        <div class="section-title">Services Included</div>
+        {{#services}}
+        <ul>
+            {{#basic}}
+            <li>MLS listing entry and publication</li>
+            <li>Basic property description</li>
+            <li>Up to 5 property photos</li>
+            <li>Standard listing duration (90 days)</li>
+            {{/basic}}
+            
+            {{#premium}}
+            <li>All Basic services</li>
+            <li>Professional property description</li>
+            <li>Up to 15 property photos</li>
+            <li>Virtual tour integration</li>
+            <li>Social media promotion</li>
+            <li>Listing syndication to major real estate websites</li>
+            {{/premium}}
+            
+            {{#fullService}}
+            <li>All Premium services</li>
+            <li>Professional photography session</li>
+            <li>Staging consultation</li>
+            <li>Market analysis report</li>
+            <li>Showing coordination support</li>
+            <li>Contract negotiation guidance</li>
+            <li>Transaction management support</li>
+            {{/fullService}}
+        </ul>
+        {{/services}}
+    </div>
+
+    <div class="page-break"></div>
+
+    <div class="section">
+        <div class="section-title">Terms and Conditions</div>
+        
+        <h4>1. Service Commitment</h4>
+        <p>UpKeepQR agrees to provide the selected MLS listing services as outlined in this agreement. The property will be listed on the Multiple Listing Service (MLS) within 1-2 business days of receiving all required documentation and payment confirmation.</p>
+        
+        <h4>2. Client Responsibilities</h4>
+        <p>The Client agrees to:</p>
+        <ul>
+            <li>Provide accurate and complete property information</li>
+            <li>Supply all required documentation (deed, disclosures, etc.)</li>
+            <li>Maintain the property in showing-ready condition</li>
+            <li>Respond promptly to showing requests and communications</li>
+            <li>Handle all showings and negotiations directly with potential buyers</li>
+        </ul>
+        
+        <h4>3. Payment Terms</h4>
+        <p>Payment of ${{serviceFee}} is required in full before listing services begin. This is a flat fee and no additional MLS or administrative fees will be charged.</p>
+        
+        <h4>4. Listing Duration</h4>
+        <p>The initial listing period is 90 days. Client may request listing extensions or modifications by contacting UpKeepQR support.</p>
+        
+        <h4>5. Cancellation Policy</h4>
+        <p>This agreement may be cancelled by either party with 48 hours written notice. If cancelled after MLS entry, a partial refund may be issued at UpKeepQR's discretion.</p>
+        
+        <h4>6. Limitation of Liability</h4>
+        <p>UpKeepQR's liability is limited to the refund of fees paid. UpKeepQR is not responsible for the sale outcome, market conditions, or buyer financing issues.</p>
+        
+        <h4>7. Governing Law</h4>
+        <p>This agreement is governed by the laws of the state where the property is located.</p>
+    </div>
+
+    <div class="signature-section">
+        <div class="section-title">Signatures</div>
+        
+        <p>By signing below, both parties acknowledge they have read, understood, and agree to all terms and conditions of this Listing Service Agreement.</p>
+        
+        <div style="display: flex; justify-content: space-between; margin-top: 40px;">
+            <div style="width: 45%;">
+                <div class="signature-line"></div>
+                <p><strong>Client Signature</strong><br>{{fullName}}<br>Date: _________________</p>
+            </div>
+            
+            <div style="width: 45%;">
+                <div class="signature-line"></div>
+                <p><strong>UpKeepQR Representative</strong><br>Authorized Agent<br>Date: {{agreementDate}}</p>
+            </div>
+        </div>
+        
+        <div style="margin-top: 40px; text-align: center; font-size: 12px; color: #666;">
+            <p>This agreement was generated electronically on {{generatedDate}} for Order ID: {{orderId}}</p>
+            <p>For questions or support, contact info@upkeepqr.com</p>
+        </div>
+    </div>
+</body>
+</html>
