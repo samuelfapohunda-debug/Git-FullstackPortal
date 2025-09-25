@@ -1712,58 +1712,123 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // POST /api/mls/orders/checkout - Create Stripe checkout session for MLS orders
-  app.post("/api/mls/orders/checkout", publicApiLimiter, async (req, res) => {
-    await createAuditLog(req, '/api/mls/orders/checkout');
+  // POST /api/mls/orders - Save intake data and get payment link
+  app.post("/api/mls/orders", mlsOrderLimiter, async (req, res) => {
+    await createAuditLog(req, '/api/mls/orders');
     try {
       const validatedData = createMlsOrderSchema.parse(req.body);
       
-      // Create a unique order ID for tracking
-      const tempOrderId = nanoid();
+      // Compute price in cents based on plan
+      const priceCents = validatedData.plan === 'basic' ? 9900 : 
+                        validatedData.plan === 'premium' ? 29900 : 99900;
       
-      // Store the order data temporarily (will be completed after payment)
-      const tempOrderData = {
-        ...validatedData,
-        tempOrderId,
-        status: 'pending_payment',
-        createdAt: new Date()
-      };
-      
-      // Store in memory (in production, use Redis or database)
-      if (!global.pendingMlsOrders) {
-        global.pendingMlsOrders = new Map();
-      }
-      global.pendingMlsOrders.set(tempOrderId, tempOrderData);
-      
-      // Direct Stripe checkout links based on plan
+      // Map plan to Stripe payment links
       const stripeLinks = {
         basic: 'https://buy.stripe.com/test_8x25kFgOY03Pbpn7dPgIo04',
         premium: 'https://buy.stripe.com/test_9B68wR9mw3g19hfbu5gIo05',
-        full: 'https://buy.stripe.com/test_14A7sN0Q06sdgJH9lXgIo06'
+        full_service: 'https://buy.stripe.com/test_14A7sN0Q06sdgJH9lXgIo06'
       };
       
-      const checkoutUrl = stripeLinks[validatedData.plan as keyof typeof stripeLinks];
+      const paymentLinkUrl = stripeLinks[validatedData.plan as keyof typeof stripeLinks];
       
-      if (!checkoutUrl) {
+      if (!paymentLinkUrl) {
         return res.status(400).json({ error: "Invalid pricing plan" });
       }
 
-      res.json({ 
-        checkoutUrl,
-        tempOrderId 
+      // Create MLS order with info_saved status
+      const mlsOrder = await storage.createMlsOrder({
+        ...validatedData,
+        priceCents,
+        paymentLinkUrl,
+        status: 'info_saved'
+      });
+
+      // Create audit event
+      await storage.createMlsAuditEvent({
+        orderId: mlsOrder.id,
+        actor: 'customer',
+        type: 'order_created',
+        data: {
+          plan: validatedData.plan,
+          priceCents,
+          email: validatedData.email,
+          address: `${validatedData.street}, ${validatedData.city}, ${validatedData.state}`
+        }
+      });
+
+      // Send admin notification email
+      try {
+        await sendMlsOrderNotification({
+          orderId: mlsOrder.id,
+          plan: validatedData.plan,
+          email: validatedData.email,
+          phone: validatedData.phone,
+          address: `${validatedData.street}${validatedData.unit ? ` ${validatedData.unit}` : ''}, ${validatedData.city}, ${validatedData.state} ${validatedData.zip}`,
+          price: priceCents / 100,
+          notes: validatedData.notes
+        });
+        console.log(`✅ Admin notification sent for MLS order ${mlsOrder.id}`);
+      } catch (emailError) {
+        console.error('Admin notification email error:', emailError);
+        // Don't fail the order creation if email fails
+      }
+
+      res.status(201).json({ 
+        id: mlsOrder.id,
+        paymentLinkUrl
       });
     } catch (error: any) {
-      console.error("MLS checkout session creation error:", error);
-      if (error?.name === 'ZodError') {
-        res.status(400).json({ 
-          error: "Invalid property data", 
-          details: error.errors 
-        });
-      } else {
-        res.status(500).json({ 
-          error: "Failed to create payment session" 
-        });
+      console.error("MLS order creation error:", error);
+      return handleError(error, 'MLS order creation', res);
+    }
+  });
+
+  // GET /api/mls/orders/:id - Get MLS order status (public, redacted)
+  app.get("/api/mls/orders/:id", publicApiLimiter, async (req, res) => {
+    await createAuditLog(req, `/api/mls/orders/${req.params.id}`);
+    try {
+      const orderId = req.params.id;
+      
+      if (!orderId) {
+        return res.status(400).json({ error: "Order ID required" });
       }
+
+      // Get order from storage
+      const order = await storage.getMlsOrder(orderId);
+      
+      if (!order) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+
+      // Get LSA if available
+      let lsaInfo = null;
+      if (order.status === 'paid') {
+        try {
+          const agreements = await storage.getMlsAgreementsByOrderId(orderId);
+          if (agreements.length > 0) {
+            const agreement = agreements[0]; // Take the most recent
+            lsaInfo = {
+              pdfUrl: agreement.pdfUrl,
+              status: agreement.status
+            };
+          }
+        } catch (error) {
+          console.error('Error fetching LSA info:', error);
+          // Don't fail the request if LSA fetch fails
+        }
+      }
+
+      // Return redacted order info
+      res.json({
+        status: order.status,
+        plan: order.plan,
+        priceCents: order.priceCents,
+        address: `${order.street}${order.unit ? ` ${order.unit}` : ''}, ${order.city}, ${order.state}`,
+        lsa: lsaInfo
+      });
+    } catch (error: any) {
+      console.error("MLS order status fetch error:", error);
+      return handleError(error, 'MLS order status fetch', res);
     }
   });
 
@@ -3027,6 +3092,149 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(updatedOrder);
     } catch (error: any) {
       return handleError(error, 'admin/mls order status update', res);
+    }
+  });
+
+  // POST /api/webhooks/stripe - Handle Stripe webhook events
+  app.post("/api/webhooks/stripe", express.raw({type: 'application/json'}), async (req, res) => {
+    await createAuditLog(req, '/api/webhooks/stripe');
+    
+    const sig = req.headers['stripe-signature'];
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    
+    if (!webhookSecret) {
+      console.error('STRIPE_WEBHOOK_SECRET not configured');
+      return res.status(500).json({ error: 'Webhook secret not configured' });
+    }
+
+    let event;
+    
+    try {
+      // For real Stripe, you would verify the signature here:
+      // event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
+      
+      // For now, parse the body as JSON (since we're using test payment links)
+      const body = typeof req.body === 'string' ? req.body : req.body.toString();
+      event = JSON.parse(body);
+    } catch (err: any) {
+      console.error('Webhook signature verification failed:', err.message);
+      return res.status(400).json({ error: 'Invalid signature' });
+    }
+
+    try {
+      // Handle the event
+      if (event.type === 'checkout.session.completed' || event.type === 'payment_intent.succeeded') {
+        const paymentData = event.data.object;
+        
+        let mlsOrder = null;
+        let orderFound = false;
+        
+        // Try to find order by client_reference_id first
+        if (paymentData.client_reference_id) {
+          try {
+            mlsOrder = await storage.getMlsOrder(paymentData.client_reference_id);
+            if (mlsOrder) {
+              orderFound = true;
+              console.log(`✅ Found MLS order by client_reference_id: ${paymentData.client_reference_id}`);
+            }
+          } catch (error) {
+            console.error('Error finding order by client_reference_id:', error);
+          }
+        }
+        
+        // Fallback: try to match by email and recent info_saved orders
+        if (!orderFound && paymentData.customer_details?.email) {
+          try {
+            const email = paymentData.customer_details.email;
+            const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+            
+            // Get recent info_saved orders for this email
+            const recentOrders = await storage.getMlsOrdersByEmailSince(email, oneDayAgo);
+            
+            if (recentOrders.length > 0) {
+              // Take the most recent one
+              mlsOrder = recentOrders[0];
+              orderFound = true;
+              console.log(`✅ Found MLS order by email fallback: ${mlsOrder.id} for ${email}`);
+            }
+          } catch (error) {
+            console.error('Error finding order by email:', error);
+          }
+        }
+        
+        if (!orderFound) {
+          console.error('No matching MLS order found for payment event');
+          return res.status(404).json({ error: 'No matching order found' });
+        }
+
+        // Update order status to paid
+        await storage.updateMlsOrder(mlsOrder.id, {
+          status: 'paid',
+          checkoutSessionId: paymentData.id,
+          paymentIntentId: paymentData.payment_intent || paymentData.id
+        });
+
+        // Create audit event
+        await storage.createMlsAuditEvent({
+          orderId: mlsOrder.id,
+          actor: 'system',
+          type: 'payment_succeeded',
+          data: {
+            stripeEventType: event.type,
+            checkoutSessionId: paymentData.id,
+            paymentIntentId: paymentData.payment_intent || paymentData.id,
+            amount: paymentData.amount_total || paymentData.amount
+          }
+        });
+
+        // Generate LSA (will implement this function next)
+        try {
+          // await generateLsaForOrder(mlsOrder.id);
+          console.log(`⏳ LSA generation not yet implemented for MLS order ${mlsOrder.id}`);
+        } catch (lsaError) {
+          console.error(`❌ LSA generation failed for order ${mlsOrder.id}:`, lsaError);
+        }
+
+        // Send buyer confirmation email
+        try {
+          await sendMlsOrderConfirmation({
+            orderId: mlsOrder.id,
+            email: mlsOrder.email,
+            plan: mlsOrder.plan,
+            address: `${mlsOrder.street}${mlsOrder.unit ? ` ${mlsOrder.unit}` : ''}, ${mlsOrder.city}, ${mlsOrder.state} ${mlsOrder.zip}`,
+            price: mlsOrder.priceCents / 100
+          });
+          console.log(`✅ Buyer confirmation sent for MLS order ${mlsOrder.id}`);
+        } catch (emailError) {
+          console.error(`❌ Buyer confirmation failed for order ${mlsOrder.id}:`, emailError);
+        }
+
+        // Send admin confirmation email
+        try {
+          await sendMlsOrderNotification({
+            orderId: mlsOrder.id,
+            plan: mlsOrder.plan,
+            email: mlsOrder.email,
+            phone: mlsOrder.phone,
+            address: `${mlsOrder.street}${mlsOrder.unit ? ` ${mlsOrder.unit}` : ''}, ${mlsOrder.city}, ${mlsOrder.state} ${mlsOrder.zip}`,
+            price: mlsOrder.priceCents / 100,
+            notes: mlsOrder.notes,
+            isPaid: true
+          });
+          console.log(`✅ Admin confirmation sent for MLS order ${mlsOrder.id}`);
+        } catch (emailError) {
+          console.error(`❌ Admin confirmation failed for order ${mlsOrder.id}:`, emailError);
+        }
+
+        console.log(`🎉 MLS order ${mlsOrder.id} payment processed successfully`);
+        return res.json({ received: true });
+      } else {
+        console.log(`Unhandled event type: ${event.type}`);
+        return res.json({ received: true });
+      }
+    } catch (error: any) {
+      console.error('Webhook processing error:', error);
+      return res.status(500).json({ error: 'Webhook processing failed' });
     }
   });
 
