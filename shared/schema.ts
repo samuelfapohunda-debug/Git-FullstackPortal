@@ -1127,6 +1127,12 @@ export const mlsOrdersTable = pgTable("mls_orders", {
   paymentLinkUrl: varchar("payment_link_url", { length: 500 }),
   paymentIntentId: varchar("payment_intent_id", { length: 255 }),
   checkoutSessionId: varchar("checkout_session_id", { length: 255 }),
+  amountReceived: integer("amount_received"), // Actual amount received from Stripe in cents
+  paidAt: timestamp("paid_at"), // When payment was confirmed by Stripe
+  
+  // Webhook processing and email tracking
+  lastProcessedEventId: varchar("last_processed_event_id", { length: 255 }), // For idempotency
+  emailConfirmationsSentAt: timestamp("email_confirmations_sent_at"), // Prevent duplicate emails
   
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),

@@ -1611,6 +1611,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // =============================================
+  // STRIPE WEBHOOKS
+  // =============================================
+
+  // POST /api/webhooks/stripe - Handle Stripe payment confirmations
+  app.post("/api/webhooks/stripe", express.raw({ type: 'application/json' }), async (req, res) => {
+    const { handleStripeWebhook } = await import('./webhooks/stripe');
+    await handleStripeWebhook(req, res);
+  });
+
+  // =============================================
   // MLS ORDER SYSTEM ROUTES (Public API)
   // =============================================
 

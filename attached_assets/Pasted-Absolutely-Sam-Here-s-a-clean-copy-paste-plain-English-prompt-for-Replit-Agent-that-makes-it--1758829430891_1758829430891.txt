@@ -1,0 +1,194 @@
+Absolutely, Sam. Here’s a clean, copy-paste **plain-English prompt** for Replit Agent that makes it crystal-clear: **send confirmation emails only after Stripe confirms payment**—for both **Flat-Fee MLS Listings** and **Magnet orders**. It includes rules, endpoints, webhook handling, idempotency, and tests.
+
+---
+
+# Prompt for Replit Agent — Send Confirmation Emails **Only After Successful Payment** (MLS + Magnet)
+
+**Goal**
+Ensure **confirmation emails** (to the buyer and to [support@upkeepqr.com](mailto:support@upkeepqr.com)) are sent **only after** Stripe has confirmed a **successful payment**. Do **not** send confirmation emails at form submit or button click.
+
+This applies to:
+
+* **Flat-Fee MLS Listing** orders (`MlsOrder`)
+* **Magnet** orders (`MagnetOrder` / `MagnetItem`)
+
+---
+
+## Source of Truth = Stripe Webhooks (not the client)
+
+1. Implement/ensure a single webhook endpoint:
+
+   * `POST /api/webhooks/stripe`
+   * Verify signatures with `STRIPE_WEBHOOK_SECRET`.
+   * Handle only **success** events:
+
+     * `checkout.session.completed`
+     * `payment_intent.succeeded`
+   * Ignore or log **non-success** events (requires\_action, canceled, failed).
+
+2. **Reconciliation logic**
+   Find the matching order using (in this order):
+
+   * `client_reference_id` (preferred) → equals our internal `orderId`
+   * Otherwise, metadata fields on the session/intent (e.g., `order_id`, `order_type`)
+   * As a last resort (temporary fallback), match by `{email, plan/type}` for the **most recent** `status='info_saved'` within the last 24h.
+
+3. **Idempotency**
+
+   * Maintain a `payments` table or store `lastProcessedEventId` on the order.
+   * If an incoming event ID was already processed for that order, **do nothing** (return 200).
+
+4. **State transitions**
+   On successful reconciliation:
+
+   * Update order status:
+
+     * MLS: `info_saved|payment_pending → paid`
+     * Magnet: `created|pending → paid`
+   * Save Stripe IDs (`checkoutSessionId`, `paymentIntentId`, `amountReceived`).
+   * Append an audit event: `payment_succeeded`.
+
+---
+
+## When to Send Emails (and when not to)
+
+* ✅ **Send “payment confirmation” emails only inside the webhook handler** after status becomes `paid`.
+
+* ✅ For MLS: generate the **Listing Service Agreement (LSA)** PDF, attach/host it, and include **preview + download** links in the buyer email.
+
+* ✅ For Magnet: include order summary, shipping/next steps, and a link to the admin dashboard entry.
+
+* ❌ **Do NOT** send confirmation emails:
+
+  * on form submission,
+  * on “Complete Purchase” button click,
+  * on redirect to Stripe,
+  * before Stripe webhook success fires.
+
+* ✅ It’s okay to send **non-confirmation** emails before payment (e.g., “We saved your details” to **admins only**), but label them clearly as **intake notifications**, not confirmations.
+
+---
+
+## Email Implementation (SendGrid)
+
+Create `services/notifyPaid.ts` with two functions:
+
+* `sendMlsPaymentConfirmation(order, lsaPdfUrl)`
+  Subject: `UpKeepQR: MLS order confirmed`
+  Body: thanks, order summary, **LSA preview & download**, next steps, contact info.
+
+* `sendMagnetPaymentConfirmation(order)`
+  Subject: `UpKeepQR: Magnet order confirmed`
+  Body: thanks, order summary (items, quantity), next steps, contact info.
+
+Both functions also send an **admin copy** to `support@upkeepqr.com` (BCC or separate admin template).
+
+**Requirements**
+
+* Use `SENDGRID_API_KEY`, `FROM_EMAIL`, `FROM_NAME`.
+* Use sandbox mode in dev (`SENDGRID_SANDBOX_MODE=true`).
+* Add basic retry (429/5xx → up to 3 attempts).
+
+---
+
+## Client Flow (unchanged, but no premature emails)
+
+* MLS:
+
+  * “Complete Purchase” → save intake → open Stripe Payment Link → navigate to our Thank-You page.
+  * Thank-You page polls the order status; shows **Paid** and LSA links **only after** webhook updates the DB.
+* Magnet:
+
+  * Similar: save cart/order → open payment → our Thank-You page polls until **Paid**.
+
+---
+
+## Data & Flags (extend if needed)
+
+* Orders (`MlsOrder`, `MagnetOrder`) must include:
+
+  * `status`, `paymentIntentId?`, `checkoutSessionId?`, `amountReceived?`, `paidAt?`, `lastProcessedEventId?`.
+
+* Add `emailConfirmationsSentAt?` to avoid duplicate sends if retries happen.
+
+---
+
+## Webhook Pseudocode (required behavior)
+
+```
+verifyStripeSignature(req)
+
+switch (event.type):
+  case 'checkout.session.completed':
+  case 'payment_intent.succeeded':
+    const ref = extractReference(event)   // client_reference_id or metadata
+    const { order, type } = findOrder(ref) // type: 'mls' | 'magnet'
+
+    if (!order) return 200
+
+    if (alreadyProcessed(order, event.id)) return 200
+
+    markPaid(order, event)       // set status, Stripe IDs, paidAt
+    recordAudit(order, 'payment_succeeded', event)
+
+    if (type === 'mls'):
+       const lsaPdfUrl = ensureLsaGenerated(order)
+       sendMlsPaymentConfirmation(order, lsaPdfUrl)
+       sendAdminPaymentConfirmation(order, type='mls')
+
+    if (type === 'magnet'):
+       sendMagnetPaymentConfirmation(order)
+       sendAdminPaymentConfirmation(order, type='magnet')
+
+    markEventProcessed(order, event.id)
+    return 200
+
+  default:
+    return 200
+```
+
+---
+
+## Environment (.env.sample)
+
+```
+# Stripe
+STRIPE_WEBHOOK_SECRET=whsec_...
+
+# SendGrid
+SENDGRID_API_KEY=...
+FROM_EMAIL="support@upkeepqr.com"
+FROM_NAME="UpKeepQR Support"
+ADMIN_EMAILS="support@upkeepqr.com"
+SENDGRID_SANDBOX_MODE=true
+```
+
+---
+
+## Acceptance Criteria
+
+* **No confirmation emails** are sent on form submit or button click.
+* Confirmation emails are sent **only** from the Stripe webhook, after successful events.
+* Orders transition to `paid`, store Stripe IDs, and log an audit event.
+* MLS confirmation email includes **LSA preview + download** links.
+* Admin receives a confirmation copy at **[support@upkeepqr.com](mailto:support@upkeepqr.com)**.
+* Double deliveries are prevented by **idempotency** (event replay safe).
+* Thank-You pages reflect paid status only after webhook updates the DB.
+
+---
+
+## Tests (Jest + Supertest)
+
+* Simulate `checkout.session.completed` → assert:
+
+  * order status becomes `paid`,
+  * **exactly one** customer confirmation email is sent,
+  * **exactly one** admin email is sent,
+  * LSA generation is invoked for MLS,
+  * event idempotency prevents duplicates on re-delivery.
+
+* Simulate non-success events → **no** confirmation emails.
+
+---
+
+**Please implement exactly as above so confirmations are strictly tied to Stripe-verified success, for both MLS and Magnet orders.**

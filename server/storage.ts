@@ -242,6 +242,7 @@ export interface IStorage {
   createMlsOrder(order: InsertMlsOrder): Promise<MlsOrder>;
   getMlsOrder(id: string): Promise<MlsOrder | undefined>;
   getMlsOrdersByEmail(email: string): Promise<MlsOrder[]>;
+  getMlsOrdersByEmailAndAmount(email: string, amountCents: number): Promise<MlsOrder[]>;
   getMlsOrdersByStatus(status: string): Promise<MlsOrder[]>;
   updateMlsOrder(id: string, data: Partial<MlsOrder>): Promise<MlsOrder | undefined>;
   updateMlsOrderStatus(id: string, status: string, paymentIntentId?: string, checkoutSessionId?: string): Promise<MlsOrder | undefined>;
@@ -1722,6 +1723,21 @@ export class FirebaseStorage implements IStorage {
   async getMlsOrdersByEmail(email: string): Promise<MlsOrder[]> {
     const result = await db.select().from(mlsOrdersTable)
       .where(eq(mlsOrdersTable.email, email))
+      .orderBy(desc(mlsOrdersTable.createdAt));
+    return result;
+  }
+
+  async getMlsOrdersByEmailAndAmount(email: string, amountCents: number): Promise<MlsOrder[]> {
+    // Find orders from the last 24 hours with matching email and amount
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    
+    const result = await db.select().from(mlsOrdersTable)
+      .where(and(
+        eq(mlsOrdersTable.email, email),
+        eq(mlsOrdersTable.priceCents, amountCents),
+        sql`${mlsOrdersTable.createdAt} >= ${yesterday}`
+      ))
       .orderBy(desc(mlsOrdersTable.createdAt));
     return result;
   }
