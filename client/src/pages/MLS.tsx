@@ -107,13 +107,31 @@ export default function MLS() {
       const response = await apiRequest('POST', '/api/mls/orders', submissionData);
       const responseData = await response.json();
       
+      console.log('Response data:', responseData);
+      
       if (responseData.success && responseData.orderId && responseData.paymentLink) {
-        // Open Stripe checkout in new tab
-        window.open(responseData.paymentLink, '_blank');
+        console.log('✅ Successfully created order');
+        console.log('📝 Opening payment link:', responseData.paymentLink);
         
+        // Open Stripe checkout in new tab
+        const popup = window.open(responseData.paymentLink, '_blank');
+        
+        // Check if popup was blocked
+        if (!popup || popup.closed || typeof popup.closed == 'undefined') {
+          console.warn('Popup blocked, redirecting directly to payment page');
+          window.location.href = responseData.paymentLink;
+          return; // Don't redirect to thanks page if going to payment
+        }
+        
+        console.log('🔗 Redirecting to thank you page');
         // Redirect to thank you page with order ID
         window.location.href = `/mls/thanks?order=${responseData.orderId}`;
       } else {
+        console.error('Response validation failed:', {
+          success: responseData.success,
+          orderId: responseData.orderId,
+          paymentLink: responseData.paymentLink
+        });
         throw new Error(responseData.error || 'Failed to create order');
       }
     } catch (error: any) {
