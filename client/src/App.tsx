@@ -19,6 +19,7 @@ import AdminDashboard from "@/pages/AdminDashboard";
 import MagnetDashboard from "@/pages/MagnetDashboard";
 import MlsDashboard from "@/pages/MlsDashboard";
 import MLS from "@/pages/MLS";
+import MlsThanks from "@/pages/MlsThanks";
 import MlsPaymentSuccess from "@/pages/MlsPaymentSuccess";
 
 function Router() {
@@ -40,6 +41,7 @@ function Router() {
         <Route path="/admin/magnets" component={MagnetDashboard} />
         <Route path="/admin/mls" component={MlsDashboard} />
         <Route path="/mls" component={MLS} />
+        <Route path="/mls/thanks" component={MlsThanks} />
         <Route path="/mls/payment-success" component={MlsPaymentSuccess} />
         {/* Fallback to 404 */}
         <Route component={NotFound} />
