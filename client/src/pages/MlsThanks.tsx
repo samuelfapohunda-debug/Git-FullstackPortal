@@ -8,10 +8,7 @@ interface OrderInfo {
   plan: string;
   priceCents: number;
   email: string;
-  street: string;
-  city: string;
-  state: string;
-  zip: string;
+  address: string;
   paymentLinkUrl?: string;
 }
 
@@ -103,7 +100,7 @@ export default function MlsThanks() {
   };
 
   const plan = planDetails[orderData.plan as keyof typeof planDetails] || { name: orderData.plan, price: `$${(orderData.priceCents / 100).toFixed(2)}` };
-  const propertyAddress = `${orderData.street}, ${orderData.city}, ${orderData.state} ${orderData.zip}`;
+  const propertyAddress = orderData.address;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
