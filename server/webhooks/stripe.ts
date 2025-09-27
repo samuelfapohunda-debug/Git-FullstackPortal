@@ -8,8 +8,19 @@ let stripe: any = null;
 
 async function getStripe() {
   if (!stripe) {
-    const Stripe = (await import('stripe')).default;
-    stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '', {
+    if (!process.env.STRIPE_SECRET_KEY) {
+      throw new Error('STRIPE_SECRET_KEY environment variable is not set');
+    }
+    
+    // Handle different import patterns for Stripe constructor
+    const stripeModule = await import('stripe');
+    const StripeCtor = stripeModule.default ?? stripeModule.Stripe ?? stripeModule;
+    
+    if (!StripeCtor || typeof StripeCtor !== 'function') {
+      throw new Error('Failed to import Stripe constructor');
+    }
+    
+    stripe = new StripeCtor(process.env.STRIPE_SECRET_KEY, {
       apiVersion: '2024-09-30.acacia'
     });
   }
