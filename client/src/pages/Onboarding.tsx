@@ -40,7 +40,7 @@ export default function Onboarding() {
     additionalNotes: '',
   });
   
-  const [showExtraSection, setShowExtraSection] = useState(false);
+  const [showExtraSection, setShowExtraSection] = useState(true);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
