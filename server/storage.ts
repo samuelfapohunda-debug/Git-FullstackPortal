@@ -1698,19 +1698,18 @@ export class FirebaseStorage implements IStorage {
 
   // MLS Orders methods
   async createMlsOrder(order: InsertMlsOrder): Promise<MlsOrder> {
-    const id = uuidv4();
     const now = new Date();
     
     const newOrder = {
-      id,
       ...order,
       createdAt: now,
       updatedAt: now,
     };
 
-    await db.insert(mlsOrdersTable).values(newOrder);
+    // Insert without ID to let database generate 9-digit sequence
+    const result = await db.insert(mlsOrdersTable).values(newOrder).returning();
     
-    return newOrder;
+    return result[0];
   }
 
   async getMlsOrder(id: string): Promise<MlsOrder | undefined> {
