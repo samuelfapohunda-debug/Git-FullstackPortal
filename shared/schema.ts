@@ -1098,7 +1098,7 @@ export type ListingChangeOrderRequest = z.infer<typeof listingChangeOrderSchema>
 
 // MLS Order table - simplified flat-fee listing orders
 export const mlsOrdersTable = pgTable("mls_orders", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  id: varchar("id").primaryKey().default(sql`lpad(nextval('mls_order_id_seq')::text, 9, '0')`),
   
   // Plan selection
   plan: varchar("plan", { length: 20 }).notNull(), // basic|premium|full_service
