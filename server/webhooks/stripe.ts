@@ -94,11 +94,17 @@ async function handlePaymentSuccess(event: Stripe.Event): Promise<void> {
   // Update order status and payment information
   await markOrderAsPaid(order, orderType, event, eventData);
 
-  // Send payment confirmation emails
-  await sendPaymentConfirmationEmails(order, orderType);
-
-  // Mark event as processed for idempotency
-  await markEventAsProcessed(order, orderType, event.id);
+  // Send payment confirmation emails and only mark as processed if successful
+  const emailSuccess = await sendPaymentConfirmationEmails(order, orderType);
+  
+  // Only mark emails as sent if they actually succeeded
+  if (emailSuccess) {
+    await markEventAsProcessed(order, orderType, event.id);
+  } else {
+    console.error(`❌ Email sending failed for ${orderType} order ${order.id} - NOT marking as sent`);
+    // Mark order as paid but NOT emails as sent
+    await markEventAsProcessedWithoutEmail(order, orderType, event.id);
+  }
 
   console.log(`✅ Payment confirmation complete for ${orderType} order ${order.id}`);
 }
@@ -247,7 +253,7 @@ async function markOrderAsPaid(order: any, orderType: 'mls' | 'magnet', event: S
 /**
  * Send payment confirmation emails for the order
  */
-async function sendPaymentConfirmationEmails(order: any, orderType: 'mls' | 'magnet'): Promise<void> {
+async function sendPaymentConfirmationEmails(order: any, orderType: 'mls' | 'magnet'): Promise<boolean> {
   try {
     if (orderType === 'mls') {
       // Generate LSA PDF if not already generated
@@ -271,8 +277,10 @@ async function sendPaymentConfirmationEmails(order: any, orderType: 'mls' | 'mag
       
       if (emailSuccess) {
         console.log(`✅ MLS payment confirmation emails sent for order ${order.id}`);
+        return true;
       } else {
         console.error(`❌ Failed to send MLS payment confirmation emails for order ${order.id}`);
+        return false;
       }
     } else if (orderType === 'magnet') {
       // Send Magnet payment confirmation
@@ -291,13 +299,43 @@ async function sendPaymentConfirmationEmails(order: any, orderType: 'mls' | 'mag
       
       if (emailSuccess) {
         console.log(`✅ Magnet payment confirmation emails sent for order ${order.id}`);
+        return true;
       } else {
         console.error(`❌ Failed to send Magnet payment confirmation emails for order ${order.id}`);
+        return false;
       }
     }
   } catch (error) {
     console.error('Error sending payment confirmation emails:', error);
+    return false;
   }
+}
+
+/**
+ * Mark event as processed WITHOUT marking emails as sent (for failed email attempts)
+ */
+async function markEventAsProcessedWithoutEmail(order: any, orderType: 'mls' | 'magnet', eventId: string): Promise<void> {
+  const updateData = {
+    lastProcessedEventId: eventId
+    // NOT setting emailConfirmationsSentAt since emails failed
+  };
+
+  if (orderType === 'mls') {
+    await storage.updateMlsOrder(order.id, updateData);
+    
+    // Create audit event for failed email
+    await storage.createMlsAuditEvent({
+      orderId: order.id,
+      actor: 'system',
+      type: 'email_failed',
+      data: {
+        emailType: 'payment_confirmation',
+        eventId: eventId,
+        failedAt: new Date()
+      }
+    });
+  }
+  // TODO: Add magnet order update when available
 }
 
 /**

@@ -2090,6 +2090,84 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // POST /api/admin/trigger-payment-email - Manual payment confirmation email trigger
+  app.post("/api/admin/trigger-payment-email", async (req, res) => {
+    try {
+      const { orderId } = req.body;
+      
+      if (!orderId) {
+        return res.status(400).json({ error: "orderId is required" });
+      }
+
+      // Get the order
+      const order = await storage.getMlsOrder(orderId);
+      if (!order) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+
+      // Check if order is paid
+      if (order.status !== 'paid') {
+        return res.status(400).json({ error: "Order must be paid before sending confirmation email" });
+      }
+
+      // Import the email function
+      const { sendMlsPaymentConfirmation } = await import('./services/notifyPaid');
+      const { generateListingServiceAgreement } = await import('./services/mlsPdfGenerator');
+      
+      // Generate LSA if needed
+      let lsaPdfUrl: string | undefined;
+      try {
+        const existingAgreements = await storage.getMlsAgreementsByOrderId(order.id);
+        if (existingAgreements.length > 0 && existingAgreements[0].pdfUrl) {
+          lsaPdfUrl = existingAgreements[0].pdfUrl;
+        } else {
+          const agreement = await generateListingServiceAgreement(order);
+          lsaPdfUrl = agreement?.pdfUrl;
+        }
+      } catch (error) {
+        console.error('Error generating LSA for manual email trigger:', error);
+        // Continue without LSA
+      }
+
+      // Send the email
+      const emailSuccess = await sendMlsPaymentConfirmation(order, lsaPdfUrl);
+      
+      if (emailSuccess) {
+        // Mark email as sent
+        await storage.updateMlsOrder(order.id, {
+          emailConfirmationsSentAt: new Date()
+        });
+        
+        // Create audit event
+        await storage.createMlsAuditEvent({
+          orderId: order.id,
+          actor: 'admin',
+          type: 'email_sent',
+          data: {
+            emailType: 'payment_confirmation_manual',
+            sentAt: new Date(),
+            triggeredBy: 'admin'
+          }
+        });
+
+        res.json({ 
+          success: true, 
+          message: "Payment confirmation email sent successfully",
+          orderId: order.id,
+          email: order.email
+        });
+      } else {
+        res.status(500).json({ 
+          error: "Failed to send payment confirmation email",
+          orderId: order.id 
+        });
+      }
+    } catch (error: any) {
+      console.error('Error triggering payment email:', error);
+      return handleError(error, 'admin/trigger-payment-email', res);
+    }
+  });
+
   // MLS API Endpoints
   
   // GET /api/mls/config?zip= - Get MLS options and pricing for a ZIP code
