@@ -32,6 +32,8 @@ import {
   MlsAgreement, InsertMlsAgreement,
   MlsAuditEvent, InsertMlsAuditEvent,
   MlsOrderFilters,
+  // Home Profile types
+  HomeProfile, InsertHomeProfile, UpdateHomeProfile,
   // Table definitions
   proRequestsTable,
   providersTable,
@@ -54,6 +56,8 @@ import {
   mlsOrdersTable,
   mlsAgreementsTable,
   mlsAuditEventsTable,
+  // Home Profile tables
+  homeProfilesTable,
   COLLECTIONS,
   timestampToDate 
 } from "@shared/schema";
@@ -258,6 +262,12 @@ export interface IStorage {
   createMlsAuditEvent(auditEvent: InsertMlsAuditEvent): Promise<MlsAuditEvent>;
   getMlsAuditEvent(id: string): Promise<MlsAuditEvent | undefined>;
   getMlsAuditEventsByOrderId(orderId: string): Promise<MlsAuditEvent[]>;
+
+  // Home Profile methods
+  createHomeProfile(profile: InsertHomeProfile): Promise<HomeProfile>;
+  getHomeProfile(id: string): Promise<HomeProfile | undefined>;
+  getHomeProfileBySetupToken(setupToken: string): Promise<HomeProfile | undefined>;
+  updateHomeProfile(setupToken: string, data: UpdateHomeProfile): Promise<HomeProfile | undefined>;
 }
 
 export class FirebaseStorage implements IStorage {
@@ -1943,6 +1953,50 @@ export class FirebaseStorage implements IStorage {
       .where(eq(mlsAuditEventsTable.orderId, orderId))
       .orderBy(desc(mlsAuditEventsTable.createdAt));
     return result;
+  }
+
+  // =============================================
+  // HOME PROFILE METHODS (PostgreSQL)
+  // =============================================
+
+  async createHomeProfile(profile: InsertHomeProfile): Promise<HomeProfile> {
+    const now = new Date();
+    
+    const newProfile = {
+      ...profile,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const result = await db.insert(homeProfilesTable).values(newProfile).returning();
+    return result[0];
+  }
+
+  async getHomeProfile(id: string): Promise<HomeProfile | undefined> {
+    const result = await db.select().from(homeProfilesTable)
+      .where(eq(homeProfilesTable.id, id))
+      .limit(1);
+    return result[0];
+  }
+
+  async getHomeProfileBySetupToken(setupToken: string): Promise<HomeProfile | undefined> {
+    const result = await db.select().from(homeProfilesTable)
+      .where(eq(homeProfilesTable.setupToken, setupToken))
+      .limit(1);
+    return result[0];
+  }
+
+  async updateHomeProfile(setupToken: string, data: UpdateHomeProfile): Promise<HomeProfile | undefined> {
+    const updateData = {
+      ...data,
+      updatedAt: new Date(),
+    };
+
+    await db.update(homeProfilesTable)
+      .set(updateData)
+      .where(eq(homeProfilesTable.setupToken, setupToken));
+    
+    return this.getHomeProfileBySetupToken(setupToken);
   }
 }
 

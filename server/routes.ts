@@ -4,7 +4,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { authenticateAdmin, authenticateAgent, authenticateProAdmin } from "./middleware/auth";
 import { sendUserConfirmationEmail, sendAdminAlertEmail, sendStatusUpdateEmail } from "./lib/email";
-import { insertMagnetBatchSchema, insertBatchSchema, setupActivateSchema, setupPreviewSchema, taskCompleteSchema, agentLoginSchema, checkoutSchema, leadsSchema, smsOptInSchema, smsVerifySchema, createProRequestSchema, updateProRequestStatusSchema, adminProRequestFiltersSchema, createNoteSchema, insertOrderMagnetOrderSchema, insertOrderMagnetItemSchema, insertOrderMagnetBatchSchema, insertOrderMagnetShipmentSchema, insertOrderMagnetAuditEventSchema, createListingSchema, createListingOrderSchema, listingDocumentUploadSchema, adminListingFiltersSchema, adminListingUpdateSchema, mlsPacketRequestSchema, createMlsOrderSchema, mlsOrderFiltersSchema, updateMlsOrderStatusSchema } from "../shared/schema";
+import { insertMagnetBatchSchema, insertBatchSchema, setupActivateSchema, setupPreviewSchema, taskCompleteSchema, agentLoginSchema, checkoutSchema, leadsSchema, smsOptInSchema, smsVerifySchema, createProRequestSchema, updateProRequestStatusSchema, adminProRequestFiltersSchema, createNoteSchema, insertOrderMagnetOrderSchema, insertOrderMagnetItemSchema, insertOrderMagnetBatchSchema, insertOrderMagnetShipmentSchema, insertOrderMagnetAuditEventSchema, createListingSchema, createListingOrderSchema, listingDocumentUploadSchema, adminListingFiltersSchema, adminListingUpdateSchema, mlsPacketRequestSchema, createMlsOrderSchema, mlsOrderFiltersSchema, updateMlsOrderStatusSchema, saveExtraHomeDataSchema } from "../shared/schema";
 import { nanoid } from "nanoid";
 import { v4 as uuidv4 } from "uuid";
 import QRCode from "qrcode";
@@ -78,6 +78,16 @@ const mlsOrderLimiter = rateLimit({
   windowMs: 10 * 60 * 1000, // 10 minutes
   max: 5, // Limit MLS order submissions to 5 per IP per 10 minutes
   message: { error: "Too many MLS order requests, please try again later." },
+  standardHeaders: 'draft-7', // Use draft-7 headers for proxy compatibility
+  legacyHeaders: false,
+  keyGenerator: ipKeyGenerator, // Use official helper for proper IPv6 support
+});
+
+// Home profile limiter for saving extra home data
+const homeProfileLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 20, // Limit home profile updates to 20 per IP per 10 minutes
+  message: { error: "Too many home profile updates, please try again later." },
   standardHeaders: 'draft-7', // Use draft-7 headers for proxy compatibility
   legacyHeaders: false,
   keyGenerator: ipKeyGenerator, // Use official helper for proper IPv6 support
@@ -344,6 +354,62 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error: any) {
       return handleError(error, 'setup/preview', res);
+    }
+  });
+
+  // PATCH /api/home/setup/:token/extra - Save extra home data for future services targeting
+  app.patch("/api/home/setup/:token/extra", homeProfileLimiter, async (req, res) => {
+    await createAuditLog(req, '/api/home/setup/:token/extra');
+    try {
+      const { token } = req.params;
+      const validatedData = saveExtraHomeDataSchema.parse(req.body);
+
+      // Validate token exists in magnets
+      const magnet = await storage.getMagnetByToken(token);
+      if (!magnet) {
+        return res.status(404).json({ error: "Invalid or expired token" });
+      }
+
+      // Get or create home profile for this setup token
+      let homeProfile = await storage.getHomeProfileBySetupToken(token);
+      
+      if (!homeProfile) {
+        // Create new home profile with basic data from magnet setup
+        // Get household data if it exists to populate basic fields
+        const household = await storage.getHouseholdByToken(token);
+        
+        homeProfile = await storage.createHomeProfile({
+          setupToken: token,
+          householdId: household?.id,
+          zip: household?.zip || '',
+          city: household?.city || '',
+          state: household?.state || '',
+          ...validatedData,
+        });
+      } else {
+        // Update existing home profile
+        homeProfile = await storage.updateHomeProfile(token, validatedData);
+      }
+
+      if (!homeProfile) {
+        return res.status(500).json({ error: "Failed to save home profile data" });
+      }
+
+      res.json({
+        success: true,
+        profile: {
+          id: homeProfile.id,
+          setupToken: homeProfile.setupToken,
+          // Return only non-sensitive data
+          ownerType: homeProfile.ownerType,
+          sellWindow: homeProfile.sellWindow,
+          yearBuilt: homeProfile.yearBuilt,
+          marketingConsent: homeProfile.marketingConsent,
+        },
+        message: "Home profile data saved successfully"
+      });
+    } catch (error: any) {
+      return handleError(error, 'home/setup/extra', res);
     }
   });
 
