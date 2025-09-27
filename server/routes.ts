@@ -2887,6 +2887,74 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // POST /api/admin/mls/orders/:id/trigger-confirmation - Manually trigger payment confirmation email
+  app.post("/api/admin/mls/orders/:id/trigger-confirmation", adminApiLimiter, authenticateProAdmin, express.json(), async (req, res) => {
+    try {
+      await createAuditLog(req, '/api/admin/mls/orders/:id/trigger-confirmation');
+      
+      const { id } = req.params;
+      const order = await storage.getMlsOrder(id);
+      
+      if (!order) {
+        return res.status(404).json({ error: 'Order not found' });
+      }
+
+      // Import the notification service
+      const { sendMlsPaymentConfirmation } = await import('./services/notifyPaid');
+      const { generateListingServiceAgreement } = await import('./services/mlsPdfGenerator');
+      
+      // Generate LSA PDF if needed
+      let lsaPdfUrl;
+      try {
+        const existingAgreements = await storage.getMlsAgreementsByOrderId(order.id);
+        if (existingAgreements.length > 0 && existingAgreements[0].pdfUrl) {
+          lsaPdfUrl = existingAgreements[0].pdfUrl;
+        } else {
+          const agreement = await generateListingServiceAgreement(order);
+          lsaPdfUrl = agreement?.pdfUrl;
+        }
+      } catch (error) {
+        console.error('Error generating LSA for manual trigger:', error);
+      }
+      
+      // Send payment confirmation email
+      const emailSuccess = await sendMlsPaymentConfirmation(order, lsaPdfUrl);
+      
+      if (emailSuccess) {
+        // Update order to mark emails as sent
+        await storage.updateMlsOrder(id, {
+          emailConfirmationsSentAt: new Date()
+        });
+        
+        // Create audit event
+        await storage.createMlsAuditEvent({
+          orderId: order.id,
+          actor: 'admin',
+          type: 'email_sent',
+          data: {
+            emailType: 'payment_confirmation_manual',
+            triggeredAt: new Date(),
+            lsaPdfIncluded: !!lsaPdfUrl
+          }
+        });
+        
+        console.log(`✅ Manual payment confirmation email sent for order ${order.id}`);
+        return res.json({ 
+          success: true, 
+          message: 'Payment confirmation email sent successfully',
+          lsaPdfIncluded: !!lsaPdfUrl
+        });
+      } else {
+        console.error(`❌ Failed to send manual payment confirmation email for order ${order.id}`);
+        return res.status(500).json({ error: 'Failed to send payment confirmation email' });
+      }
+      
+    } catch (error: any) {
+      console.error('Error in manual payment confirmation trigger:', error);
+      return res.status(500).json({ error: 'Failed to trigger payment confirmation' });
+    }
+  });
+
   // POST /api/webhooks/stripe - Handle Stripe webhook events
   app.post("/api/webhooks/stripe", express.raw({type: 'application/json'}), async (req, res) => {
     await createAuditLog(req, '/api/webhooks/stripe');

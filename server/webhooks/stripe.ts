@@ -1,12 +1,20 @@
 import { Request, Response } from 'express';
-import Stripe from 'stripe';
 import { storage } from '../storage';
 import { sendMlsPaymentConfirmation, sendMagnetPaymentConfirmation } from '../services/notifyPaid';
 import { generateListingServiceAgreement } from '../services/mlsPdfGenerator';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '', {
-  apiVersion: '2024-09-30.acacia'
-});
+// Dynamic import for Stripe to handle ES module compatibility
+let stripe: any = null;
+
+async function getStripe() {
+  if (!stripe) {
+    const Stripe = (await import('stripe')).default;
+    stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '', {
+      apiVersion: '2024-09-30.acacia'
+    });
+  }
+  return stripe;
+}
 
 /**
  * Stripe webhook handler for payment confirmation
@@ -26,7 +34,8 @@ export async function handleStripeWebhook(req: Request, res: Response): Promise<
 
   try {
     // Verify webhook signature
-    event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
+    const stripeInstance = await getStripe();
+    event = stripeInstance.webhooks.constructEvent(req.body, sig, webhookSecret);
   } catch (err: any) {
     console.error('Webhook signature verification failed:', err.message);
     res.status(400).json({ error: 'Invalid signature' });
