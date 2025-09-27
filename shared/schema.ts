@@ -1235,3 +1235,131 @@ export const mlsOrderFiltersSchema = z.object({
 export type CreateMlsOrderRequest = z.infer<typeof createMlsOrderSchema>;
 export type UpdateMlsOrderStatusRequest = z.infer<typeof updateMlsOrderStatusSchema>;
 export type MlsOrderFilters = z.infer<typeof mlsOrderFiltersSchema>;
+
+// ====================================
+// HOME PROFILES SYSTEM (Extended Home Data)
+// ====================================
+
+// Home Profiles table - extended home data for future services targeting
+export const homeProfilesTable = pgTable("home_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  setupToken: varchar("setup_token", { length: 255 }).notNull().unique(), // Links to magnet setup
+  householdId: varchar("household_id", { length: 255 }), // Links to Firebase household if exists
+  
+  // Basic home data (from existing setup)
+  zip: varchar("zip", { length: 5 }).notNull(),
+  city: varchar("city", { length: 255 }),
+  state: varchar("state", { length: 2 }),
+  
+  // Ownership & Timeline
+  ownerType: varchar("owner_type", { length: 20 }), // owner|landlord|pm|flipper
+  sellWindow: varchar("sell_window", { length: 20 }), // none|lt12|12to24|gt24
+  
+  // Ages & Systems
+  yearBuilt: integer("year_built"),
+  roofMaterial: varchar("roof_material", { length: 20 }), // asphalt|metal|tile|other
+  roofAgeYears: integer("roof_age_years"),
+  hvacType: varchar("hvac_type", { length: 20 }), // gas|electric|heat_pump
+  hvacAgeYears: integer("hvac_age_years"),
+  hvacLastServiceMonth: varchar("hvac_last_service_month", { length: 7 }), // YYYY-MM format
+  waterHeaterType: varchar("water_heater_type", { length: 20 }), // tank|tankless
+  waterHeaterAgeYears: integer("water_heater_age_years"),
+  waterHeaterCapacityGal: integer("water_heater_capacity_gal"),
+  
+  // Inventory & Exterior
+  exteriorType: varchar("exterior_type", { length: 20 }), // siding|brick|stucco|other
+  lotSqFt: integer("lot_sq_ft"),
+  appliances: jsonb("appliances").$type<Array<{name: string, brand: string, year: number}>>().default([]),
+  
+  // Services context
+  insuranceProvider: varchar("insurance_provider", { length: 255 }),
+  insuranceRenewalMonth: integer("insurance_renewal_month"), // 1-12
+  electricProvider: varchar("electric_provider", { length: 255 }),
+  gasProvider: varchar("gas_provider", { length: 255 }),
+  hasHoa: boolean("has_hoa").default(false),
+  hoaName: varchar("hoa_name", { length: 255 }),
+  
+  // Projects & Tech
+  plannedProjects: jsonb("planned_projects").$type<string[]>().default([]), // e.g., ["kitchen","solar"]
+  smartHomeGear: jsonb("smart_home_gear").$type<string[]>().default([]), // e.g., ["nest","ring","other:lutron"]
+  
+  // Budget & Contact
+  budgetBand: varchar("budget_band", { length: 20 }), // lt2k|2to10k|gt10k
+  contactPrefChannel: varchar("contact_pref_channel", { length: 20 }), // email|sms
+  contactPrefCadence: varchar("contact_pref_cadence", { length: 20 }), // monthly|quarterly|urgent_only
+  
+  // Privacy
+  marketingConsent: boolean("marketing_consent").default(true),
+  
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// Insert schema for home profiles
+export const insertHomeProfileSchema = createInsertSchema(homeProfilesTable).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+// Update schema for home profiles (all fields optional for PATCH)
+export const updateHomeProfileSchema = createInsertSchema(homeProfilesTable).omit({
+  id: true,
+  setupToken: true,
+  createdAt: true,
+  updatedAt: true,
+}).partial();
+
+// Types
+export type HomeProfile = typeof homeProfilesTable.$inferSelect;
+export type InsertHomeProfile = z.infer<typeof insertHomeProfileSchema>;
+export type UpdateHomeProfile = z.infer<typeof updateHomeProfileSchema>;
+
+// API schema for saving extra home data
+export const saveExtraHomeDataSchema = z.object({
+  // Ownership & Timeline
+  ownerType: z.enum(['owner', 'landlord', 'pm', 'flipper']).optional(),
+  sellWindow: z.enum(['none', 'lt12', '12to24', 'gt24']).optional(),
+  
+  // Ages & Systems
+  yearBuilt: z.number().min(1800).max(new Date().getFullYear()).optional(),
+  roofMaterial: z.enum(['asphalt', 'metal', 'tile', 'other']).optional(),
+  roofAgeYears: z.number().min(0).max(50).optional(),
+  hvacType: z.enum(['gas', 'electric', 'heat_pump']).optional(),
+  hvacAgeYears: z.number().min(0).max(50).optional(),
+  hvacLastServiceMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(), // YYYY-MM
+  waterHeaterType: z.enum(['tank', 'tankless']).optional(),
+  waterHeaterAgeYears: z.number().min(0).max(50).optional(),
+  waterHeaterCapacityGal: z.number().min(10).max(200).optional(),
+  
+  // Inventory & Exterior
+  exteriorType: z.enum(['siding', 'brick', 'stucco', 'other']).optional(),
+  lotSqFt: z.number().min(100).max(1000000).optional(),
+  appliances: z.array(z.object({
+    name: z.string().min(1).max(100),
+    brand: z.string().min(1).max(100),
+    year: z.number().min(1950).max(new Date().getFullYear())
+  })).optional(),
+  
+  // Services context
+  insuranceProvider: z.string().max(255).optional(),
+  insuranceRenewalMonth: z.number().min(1).max(12).optional(),
+  electricProvider: z.string().max(255).optional(),
+  gasProvider: z.string().max(255).optional(),
+  hasHoa: z.boolean().optional(),
+  hoaName: z.string().max(255).optional(),
+  
+  // Projects & Tech
+  plannedProjects: z.array(z.enum(['kitchen', 'bath', 'flooring', 'roof', 'solar', 'adu', 'landscaping'])).optional(),
+  smartHomeGear: z.array(z.string().max(100)).optional(),
+  
+  // Budget & Contact
+  budgetBand: z.enum(['lt2k', '2to10k', 'gt10k']).optional(),
+  contactPrefChannel: z.enum(['email', 'sms']).optional(),
+  contactPrefCadence: z.enum(['monthly', 'quarterly', 'urgent_only']).optional(),
+  
+  // Privacy
+  marketingConsent: z.boolean().optional(),
+});
+
+export type SaveExtraHomeDataRequest = z.infer<typeof saveExtraHomeDataSchema>;
