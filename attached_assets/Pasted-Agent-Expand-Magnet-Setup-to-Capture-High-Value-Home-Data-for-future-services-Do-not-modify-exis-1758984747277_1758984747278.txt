@@ -1,0 +1,232 @@
+Agent — Expand Magnet Setup to Capture High-Value Home Data (for future services)
+Do not modify existing modules (Request-a-Pro, MLS, Magnet Orders) beyond what’s specified here. Add fields, storage, validation, and admin visibility to the Magnet Setup flow so we can time future offers (Request-a-Pro jobs, Flat-Fee MLS, repeat magnet orders).
+Goals
+Add a compact “More About Your Home (optional)” section to the Setup page (QR magnet registration) that collects high-leverage data.
+
+
+Persist all answers to the database against the home/magnet profile.
+
+
+Respect privacy (explicit consent toggle) and make all new fields optional.
+
+
+Expose the data in Admin → Magnet Orders / Home Profiles for targeting.
+
+
+Emit analytics events (client + server) for future campaigns.
+
+
+
+UI Changes (Setup page)
+Keep the current form. Below it, add a collapsible card titled “More About Your Home (optional)”. Inside, include these fields (labels shown to users):
+Ownership & Timeline
+Homeowner type: Owner-occupant / Landlord / Property manager / Flipper
+
+
+Planning to sell: No plans / Within 12 months / 12–24 months / 24+ months
+
+
+Ages & Systems
+Year built: 4-digit year
+
+
+Roof: Material (Asphalt / Metal / Tile / Other) and Age (years)
+
+
+HVAC: Type (Gas / Electric / Heat pump), Age (years), Last service (YYYY-MM)
+
+
+Water heater: Type (Tank / Tankless), Age (years), Capacity (gallons)
+
+
+Inventory & Exterior
+Major appliances (multi-row list: Name, Brand, Year)
+
+
+Exterior type: Siding / Brick / Stucco / Other
+
+
+Lot size (sq ft)
+
+
+Services context
+Insurance provider (free text) + Renewal month (1–12)
+
+
+Utilities: Electric provider (text), Gas provider (text)
+
+
+HOA: Checkbox “My home is in an HOA” + HOA name (if checked)
+
+
+Projects & Tech
+Projects planned (next 6–12 months): Kitchen, Bath, Flooring, Roof, Solar, ADU, Landscaping (checkboxes)
+
+
+Smart-home gear: Nest, Ring, Ecobee, Other (checkboxes/free text)
+
+
+Budget & Contact
+Project budget band: <$2k / $2–10k / $10k+
+
+
+Preferred contact & cadence: Email or SMS; Monthly / Quarterly / Urgent-only
+
+
+Privacy
+Consent toggle (default ON): “Use my answers to personalize reminders and recommend services.”
+ If OFF, store data but mark as no-marketing; suppress outbound campaigns.
+
+
+UX notes
+The card is collapsed by default; a one-line value prop sits on its header:
+ “Answer a few quick questions to unlock personalized reminders, discounts, and faster pro matching.”
+
+
+Client-side validation: reasonable ranges only (e.g., year built 1800–current, ages 0–50, ZIP/state rules already exist).
+
+
+All new fields are optional; submission never blocks on them.
+
+
+
+Data Model (Prisma or equivalent)
+Extend the existing Home/Profile (or create HomeProfile) keyed to the magnet/setup token:
+HomeProfile {
+  id, setupToken, userId?, address{zip,city,state} ... (existing)
+
+  ownerType                // enum: owner|landlord|pm|flipper
+  sellWindow               // enum: none|lt12|12to24|gt24
+  yearBuilt                // int
+
+  roofMaterial             // enum: asphalt|metal|tile|other
+  roofAgeYears             // int
+
+  hvacType                 // enum: gas|electric|heat_pump
+  hvacAgeYears             // int
+  hvacLastServiceMonth     // date (YYYY-MM)
+
+  waterHeaterType          // enum: tank|tankless
+  waterHeaterAgeYears      // int
+  waterHeaterCapacityGal   // int
+
+  exteriorType             // enum: siding|brick|stucco|other
+  lotSqFt                  // int
+
+  insuranceProvider        // string
+  insuranceRenewalMonth    // int 1..12
+  electricProvider         // string
+  gasProvider              // string
+
+  hasHoa                   // boolean
+  hoaName                  // string?
+
+  plannedProjects          // string[] (e.g., ["kitchen","solar"])
+  smartHomeGear            // string[] (e.g., ["nest","ring","other:lutron"])
+
+  budgetBand               // enum: lt2k|2to10k|gt10k
+  contactPrefChannel       // enum: email|sms
+  contactPrefCadence       // enum: monthly|quarterly|urgent_only
+
+  marketingConsent         // boolean (default true)
+
+  appliances JSON[]        // [{name,brand,year}]
+  createdAt, updatedAt
+}
+
+Run safe migrations; backfill defaults (marketingConsent=true).
+
+API
+PATCH /api/home/setup/:id/extra
+ Accepts the fields above (partial allowed), validates, persists, and returns the merged profile.
+ Rate-limit: 20 req / 10 min per IP/user.
+ If marketingConsent=false, store flag and return it in the profile.
+
+
+Update the existing Setup submit flow to send one extra request to this endpoint when the optional card is submitted/saved.
+
+
+
+Admin Visibility
+Add read-only columns/filters to Admin → Magnet Orders / Home Profiles:
+Filters: ownerType, sellWindow, yearBuilt range, roofAgeYears≥, hvacLastService older than X months, plannedProjects includes, hasHoa, marketingConsent.
+
+
+Table badges show Landlord/PM, Sell <12mo, Roof ≥15y, No-marketing.
+
+
+Detail view shows all captured fields and arrays (appliances, smartHomeGear).
+
+
+
+Analytics Events (client)
+Fire analytics.track() (or equivalent) with anonymous user id / setup token:
+home_extra_saved (payload: which fields provided)
+
+
+intent_sell_window_selected
+
+
+intent_project_selected (one per selection)
+
+
+consent_marketing_toggled (true/false)
+
+
+
+Validation & Security
+Server-side validation mirrors client ranges.
+
+
+Sanitize text inputs (provider names, HOA).
+
+
+Respect marketingConsent=false in any outbound jobs (flag present in the record).
+
+
+CORS/CSRF consistent with existing app patterns.
+
+
+
+Acceptance Criteria
+The More About Your Home (optional) card appears on the Setup page, collapsed by default, expands smoothly, and never blocks submission.
+
+
+Data saves via PATCH /api/home/setup/:id/extra, survives page refresh, and is visible in Admin.
+
+
+All new fields are optional; invalid values are rejected with clear inline messages.
+
+
+Admin can filter by sell window, owner type, roof age, planned projects, marketing consent.
+
+
+Analytics events fire with no PII in event names; payload includes only the field keys and high-level values.
+
+
+Existing Setup flow, Request-a-Pro, MLS, and Magnet Orders remain unaffected.
+
+
+
+Notes for Future Automation (no code now—just keep fields ready)
+Sell <12mo → trigger Flat-Fee MLS nurture.
+
+
+Roof age ≥15 or storm ZIPs → roofing inspection offer.
+
+
+HVAC last service >12mo → seasonal tune-up.
+
+
+Landlord/PM → turnover bundle (paint/clean/flooring) + Request-a-Pro.
+
+
+Planned projects → curated pro introductions + financing options 30–60 days before target month.
+
+
+Insurance renewal month –30d → “maintenance attestation” PDF offer.
+Implement exactly as above and keep all new code isolated behind the Setup page and Admin views.
+
+
+
+
