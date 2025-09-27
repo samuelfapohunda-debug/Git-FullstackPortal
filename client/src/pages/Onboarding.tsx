@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useParams, useLocation } from 'wouter';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 
 const API_BASE_URL = process.env.NODE_ENV === 'production' 
   ? '' // In production, assume same origin
@@ -20,6 +21,25 @@ export default function Onboarding() {
     roof_age_years: '',
     email: '',
   });
+  
+  const [extraData, setExtraData] = useState({
+    ownerType: '',
+    sellWindow: '',
+    yearBuilt: '',
+    lotSizeAcres: '',
+    flooringTypes: [] as string[],
+    hasPool: '',
+    poolType: '',
+    recentUpdates: [] as string[],
+    futureProjects: [] as string[],
+    budgetRange: '',
+    contractorNeeds: [] as string[],
+    serviceInterests: [] as string[],
+    marketingConsent: false,
+    additionalNotes: '',
+  });
+  
+  const [showExtraSection, setShowExtraSection] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,6 +47,7 @@ export default function Onboarding() {
     setError('');
 
     try {
+      // First, submit the main setup data
       const requestBody = {
         token,
         zip: formData.zip,
@@ -49,6 +70,36 @@ export default function Onboarding() {
       const result = await response.json();
 
       if (response.ok && result.success) {
+        // If extra data was provided, save it
+        const hasExtraData = Object.values(extraData).some(value => {
+          if (Array.isArray(value)) return value.length > 0;
+          if (typeof value === 'boolean') return value;
+          return value && value.toString().trim() !== '';
+        });
+
+        if (hasExtraData) {
+          try {
+            const extraResponse = await fetch(`${API_BASE_URL}/api/home/setup/${token}/extra`, {
+              method: 'PATCH',
+              headers: {
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                ...extraData,
+                ...(extraData.yearBuilt && { yearBuilt: parseInt(extraData.yearBuilt) }),
+                ...(extraData.lotSizeAcres && { lotSizeAcres: parseFloat(extraData.lotSizeAcres) }),
+              }),
+            });
+            
+            if (!extraResponse.ok) {
+              console.warn('Failed to save extra home data, but main setup was successful');
+            }
+          } catch (extraErr) {
+            console.warn('Failed to save extra home data:', extraErr);
+            // Don't fail the whole process if extra data save fails
+          }
+        }
+
         // Store result data for success page
         sessionStorage.setItem('setupResult', JSON.stringify(result));
         setLocation('/setup/success');
@@ -69,6 +120,24 @@ export default function Onboarding() {
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleExtraInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+    const { name, value, type } = e.target;
+    if (type === 'checkbox') {
+      setExtraData(prev => ({ ...prev, [name]: (e.target as HTMLInputElement).checked }));
+    } else {
+      setExtraData(prev => ({ ...prev, [name]: value }));
+    }
+  };
+
+  const handleMultiSelectChange = (field: string, value: string, checked: boolean) => {
+    setExtraData(prev => ({
+      ...prev,
+      [field]: checked 
+        ? [...(prev[field as keyof typeof prev] as string[]), value]
+        : (prev[field as keyof typeof prev] as string[]).filter(item => item !== value)
+    }));
   };
 
   return (
@@ -221,6 +290,267 @@ export default function Onboarding() {
                 data-testid="input-email"
               />
               <p className="text-sm text-muted-foreground mt-1">We'll send you maintenance reminders and tips</p>
+            </div>
+
+            {/* Collapsible More About Your Home Section */}
+            <div className="border-t border-border pt-6">
+              <button
+                type="button"
+                onClick={() => setShowExtraSection(!showExtraSection)}
+                className="w-full flex items-center justify-between p-4 bg-muted/30 hover:bg-muted/50 rounded-lg transition-colors"
+                data-testid="button-toggle-extra-section"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
+                    <i className="fas fa-info-circle text-blue-600 text-sm"></i>
+                  </div>
+                  <div className="text-left">
+                    <h3 className="font-semibold text-base">More About Your Home</h3>
+                    <p className="text-sm text-muted-foreground">
+                      Optional: Help us understand your home better for tailored services
+                    </p>
+                  </div>
+                </div>
+                {showExtraSection ? (
+                  <ChevronUp className="w-5 h-5 text-muted-foreground" />
+                ) : (
+                  <ChevronDown className="w-5 h-5 text-muted-foreground" />
+                )}
+              </button>
+
+              {showExtraSection && (
+                <div className="mt-6 space-y-6 p-6 bg-muted/10 rounded-lg border border-border/50" data-testid="extra-home-section">
+                  {/* Ownership & Planning */}
+                  <div className="space-y-4">
+                    <h4 className="font-medium text-lg border-b border-border pb-2">Ownership & Planning</h4>
+                    <div className="grid md:grid-cols-2 gap-4">
+                      <div>
+                        <label htmlFor="ownerType" className="block text-sm font-medium mb-2">I am a:</label>
+                        <select
+                          id="ownerType"
+                          name="ownerType"
+                          value={extraData.ownerType}
+                          onChange={handleExtraInputChange}
+                          className="w-full px-3 py-2 border border-input rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
+                          data-testid="select-owner-type"
+                        >
+                          <option value="">Select ownership type</option>
+                          <option value="owner">Homeowner</option>
+                          <option value="renter">Renter</option>
+                          <option value="investor">Investor/Landlord</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="sellWindow" className="block text-sm font-medium mb-2">Plans to sell:</label>
+                        <select
+                          id="sellWindow"
+                          name="sellWindow"
+                          value={extraData.sellWindow}
+                          onChange={handleExtraInputChange}
+                          className="w-full px-3 py-2 border border-input rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
+                          data-testid="select-sell-window"
+                        >
+                          <option value="">Select timeframe</option>
+                          <option value="no-plans">No plans to sell</option>
+                          <option value="1-2-years">Within 1-2 years</option>
+                          <option value="3-5-years">Within 3-5 years</option>
+                          <option value="5-plus-years">5+ years</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Property Details */}
+                  <div className="space-y-4">
+                    <h4 className="font-medium text-lg border-b border-border pb-2">Property Details</h4>
+                    <div className="grid md:grid-cols-2 gap-4">
+                      <div>
+                        <label htmlFor="yearBuilt" className="block text-sm font-medium mb-2">Year Built:</label>
+                        <input
+                          type="number"
+                          id="yearBuilt"
+                          name="yearBuilt"
+                          value={extraData.yearBuilt}
+                          onChange={handleExtraInputChange}
+                          placeholder="1995"
+                          min="1800"
+                          max={new Date().getFullYear()}
+                          className="w-full px-3 py-2 border border-input rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
+                          data-testid="input-year-built"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="lotSizeAcres" className="block text-sm font-medium mb-2">Lot Size (acres):</label>
+                        <input
+                          type="number"
+                          id="lotSizeAcres"
+                          name="lotSizeAcres"
+                          value={extraData.lotSizeAcres}
+                          onChange={handleExtraInputChange}
+                          placeholder="0.25"
+                          step="0.01"
+                          min="0"
+                          max="50"
+                          className="w-full px-3 py-2 border border-input rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
+                          data-testid="input-lot-size"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Flooring & Features */}
+                  <div className="space-y-4">
+                    <h4 className="font-medium text-lg border-b border-border pb-2">Flooring & Features</h4>
+                    <div>
+                      <label className="block text-sm font-medium mb-3">Flooring Types (check all that apply):</label>
+                      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                        {['hardwood', 'carpet', 'tile', 'laminate', 'vinyl', 'concrete'].map(type => (
+                          <label key={type} className="flex items-center space-x-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={extraData.flooringTypes.includes(type)}
+                              onChange={(e) => handleMultiSelectChange('flooringTypes', type, e.target.checked)}
+                              className="rounded border-input"
+                              data-testid={`checkbox-flooring-${type}`}
+                            />
+                            <span className="text-sm capitalize">{type}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                    
+                    <div className="grid md:grid-cols-2 gap-4">
+                      <div>
+                        <label htmlFor="hasPool" className="block text-sm font-medium mb-2">Pool/Spa:</label>
+                        <select
+                          id="hasPool"
+                          name="hasPool"
+                          value={extraData.hasPool}
+                          onChange={handleExtraInputChange}
+                          className="w-full px-3 py-2 border border-input rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
+                          data-testid="select-has-pool"
+                        >
+                          <option value="">Select option</option>
+                          <option value="none">No pool/spa</option>
+                          <option value="inground-pool">In-ground pool</option>
+                          <option value="above-ground-pool">Above-ground pool</option>
+                          <option value="spa-hot-tub">Spa/Hot tub</option>
+                          <option value="both">Pool and spa</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="budgetRange" className="block text-sm font-medium mb-2">Annual home maintenance budget:</label>
+                        <select
+                          id="budgetRange"
+                          name="budgetRange"
+                          value={extraData.budgetRange}
+                          onChange={handleExtraInputChange}
+                          className="w-full px-3 py-2 border border-input rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
+                          data-testid="select-budget-range"
+                        >
+                          <option value="">Select budget range</option>
+                          <option value="under-1000">Under $1,000</option>
+                          <option value="1000-3000">$1,000 - $3,000</option>
+                          <option value="3000-5000">$3,000 - $5,000</option>
+                          <option value="5000-10000">$5,000 - $10,000</option>
+                          <option value="over-10000">Over $10,000</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Recent Updates & Future Projects */}
+                  <div className="space-y-4">
+                    <h4 className="font-medium text-lg border-b border-border pb-2">Updates & Projects</h4>
+                    <div>
+                      <label className="block text-sm font-medium mb-3">Recent updates (last 5 years):</label>
+                      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                        {['roof', 'hvac', 'windows', 'flooring', 'kitchen', 'bathroom', 'paint', 'appliances'].map(update => (
+                          <label key={update} className="flex items-center space-x-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={extraData.recentUpdates.includes(update)}
+                              onChange={(e) => handleMultiSelectChange('recentUpdates', update, e.target.checked)}
+                              className="rounded border-input"
+                              data-testid={`checkbox-recent-${update}`}
+                            />
+                            <span className="text-sm capitalize">{update}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                    
+                    <div>
+                      <label className="block text-sm font-medium mb-3">Future project interests:</label>
+                      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                        {['solar-panels', 'smart-home', 'security-system', 'landscaping', 'deck-patio', 'basement-finishing', 'energy-efficiency', 'accessibility'].map(project => (
+                          <label key={project} className="flex items-center space-x-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={extraData.futureProjects.includes(project)}
+                              onChange={(e) => handleMultiSelectChange('futureProjects', project, e.target.checked)}
+                              className="rounded border-input"
+                              data-testid={`checkbox-project-${project}`}
+                            />
+                            <span className="text-sm capitalize">{project.replace('-', ' ')}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Services & Communication */}
+                  <div className="space-y-4">
+                    <h4 className="font-medium text-lg border-b border-border pb-2">Services & Communication</h4>
+                    <div>
+                      <label className="block text-sm font-medium mb-3">Services I might need help finding:</label>
+                      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                        {['plumbing', 'electrical', 'hvac-repair', 'roofing', 'landscaping', 'cleaning', 'handyman', 'pest-control'].map(service => (
+                          <label key={service} className="flex items-center space-x-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={extraData.serviceInterests.includes(service)}
+                              onChange={(e) => handleMultiSelectChange('serviceInterests', service, e.target.checked)}
+                              className="rounded border-input"
+                              data-testid={`checkbox-service-${service}`}
+                            />
+                            <span className="text-sm capitalize">{service.replace('-', ' ')}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                    
+                    <div>
+                      <label htmlFor="additionalNotes" className="block text-sm font-medium mb-2">Additional notes about your home:</label>
+                      <textarea
+                        id="additionalNotes"
+                        name="additionalNotes"
+                        value={extraData.additionalNotes}
+                        onChange={handleExtraInputChange}
+                        placeholder="Any special features, concerns, or details you'd like us to know..."
+                        rows={3}
+                        className="w-full px-3 py-2 border border-input rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent resize-y"
+                        data-testid="textarea-additional-notes"
+                      />
+                    </div>
+                    
+                    <div className="flex items-start space-x-3 p-4 bg-blue-50 rounded-lg border border-blue-200">
+                      <input
+                        type="checkbox"
+                        id="marketingConsent"
+                        name="marketingConsent"
+                        checked={extraData.marketingConsent}
+                        onChange={handleExtraInputChange}
+                        className="mt-1 rounded border-input"
+                        data-testid="checkbox-marketing-consent"
+                      />
+                      <label htmlFor="marketingConsent" className="text-sm text-gray-700">
+                        <span className="font-medium">Stay informed:</span> I'd like to receive occasional updates about relevant home services, special offers, and maintenance tips that match my home profile.
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
             
             <button 
