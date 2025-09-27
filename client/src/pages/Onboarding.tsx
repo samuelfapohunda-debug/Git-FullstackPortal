@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { useParams, useLocation } from 'wouter';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
-const API_BASE_URL = process.env.NODE_ENV === 'production' 
-  ? '' // In production, assume same origin
-  : 'http://localhost:5000'; // Development server URL
+// Use same origin when running on Replit or in production
+const API_BASE_URL = process.env.NODE_ENV === 'production' || window.location.hostname.includes('replit.dev')
+  ? '' // Same origin
+  : 'http://localhost:5000'; // Local development server URL
 
 export default function Onboarding() {
   const params = useParams();
@@ -351,10 +352,10 @@ export default function Onboarding() {
                           data-testid="select-sell-window"
                         >
                           <option value="">Select timeframe</option>
-                          <option value="no-plans">No plans to sell</option>
-                          <option value="1-2-years">Within 1-2 years</option>
-                          <option value="3-5-years">Within 3-5 years</option>
-                          <option value="5-plus-years">5+ years</option>
+                          <option value="none">No plans to sell</option>
+                          <option value="lt12">Within 1 year</option>
+                          <option value="12to24">1-2 years</option>
+                          <option value="gt24">2+ years</option>
                         </select>
                       </div>
                     </div>
