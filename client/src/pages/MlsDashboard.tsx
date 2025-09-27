@@ -175,7 +175,7 @@ export default function MlsDashboard() {
   // Update order status mutation
   const updateStatusMutation = useMutation({
     mutationFn: async ({ orderId, status }: { orderId: string; status: string }) => {
-      return apiRequest(`/api/admin/mls/orders/${orderId}/status`, {
+      const response = await fetch(`/api/admin/mls/orders/${orderId}/status`, {
         method: "PATCH",
         headers: {
           "Authorization": `Bearer ${token}`,
@@ -183,6 +183,13 @@ export default function MlsDashboard() {
         },
         body: JSON.stringify({ status }),
       });
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(errorText || 'Failed to update status');
+      }
+      
+      return response.json();
     },
     onSuccess: () => {
       // Invalidate all MLS orders queries regardless of filter parameters
