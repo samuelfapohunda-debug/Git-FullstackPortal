@@ -13,9 +13,10 @@ async function getStripe(): Promise<any> {
     }
     
     try {
-      // Dynamic import with proper handling for Stripe 18.5.0
+      // Dynamic import with proper handling for Stripe 18.5.0+
       const stripeModule = await import('stripe');
-      const StripeConstructor = stripeModule.default;
+      // Handle both CommonJS and ES module exports
+      const StripeConstructor = stripeModule.default || stripeModule;
       stripe = new StripeConstructor(process.env.STRIPE_SECRET_KEY, {
         apiVersion: '2024-12-18.acacia'
       });
