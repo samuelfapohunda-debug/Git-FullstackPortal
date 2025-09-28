@@ -232,7 +232,7 @@ export default function MagnetDashboard() {
   // Update order status mutation
   const updateStatusMutation = useMutation({
     mutationFn: async ({ id, status }: { id: string; status: string }) => {
-      return apiRequest(`/api/admin/magnets/orders/${id}/status`, {
+      const response = await fetch(`/api/admin/magnets/orders/${id}/status`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
@@ -240,6 +240,12 @@ export default function MagnetDashboard() {
         },
         body: JSON.stringify({ status })
       });
+      
+      if (!response.ok) {
+        throw new Error("Failed to update order status");
+      }
+      
+      return response.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/magnets/orders"] });
@@ -659,7 +665,7 @@ export default function MagnetDashboard() {
             <DialogHeader>
               <DialogTitle>Order Details - {selectedOrder.id}</DialogTitle>
               <DialogDescription>
-                Placed {new Date(selectedOrder.createdAt).toLocaleString()}
+                Placed {selectedOrder.createdAt ? new Date(selectedOrder.createdAt).toLocaleString() : 'Date unavailable'}
               </DialogDescription>
             </DialogHeader>
 
@@ -676,10 +682,16 @@ export default function MagnetDashboard() {
                 </div>
 
                 <div>
-                  <h3 className="font-semibold mb-2">Addresses</h3>
+                  <h3 className="font-semibold mb-2">Shipping Address</h3>
                   <div className="space-y-2 text-sm">
-                    <div><strong>Shipping:</strong> {selectedOrder.shipAddressLine1}, {selectedOrder.shipCity}, {selectedOrder.shipState} {selectedOrder.shipZip}</div>
-                    <div><strong>Billing:</strong> {selectedOrder.billAddressLine1}, {selectedOrder.billCity}, {selectedOrder.billState} {selectedOrder.billZip}</div>
+                    <div><strong>Address:</strong> {selectedOrder.shipAddressLine1}</div>
+                    {selectedOrder.shipAddressLine2 && (
+                      <div><strong>Line 2:</strong> {selectedOrder.shipAddressLine2}</div>
+                    )}
+                    <div><strong>City:</strong> {selectedOrder.shipCity}</div>
+                    <div><strong>State:</strong> {selectedOrder.shipState}</div>
+                    <div><strong>ZIP:</strong> {selectedOrder.shipZip}</div>
+                    <div><strong>Country:</strong> {selectedOrder.shipCountry}</div>
                   </div>
                 </div>
 
@@ -732,15 +744,17 @@ export default function MagnetDashboard() {
                   </div>
                 </div>
 
-                {/* Shipments */}
+                {/* Payment & Order Info */}
                 <div>
-                  <h3 className="font-semibold mb-2">Shipping Details</h3>
+                  <h3 className="font-semibold mb-2">Payment Details</h3>
                   <div className="space-y-2 text-sm">
-                    <div><strong>Carrier:</strong> {selectedOrder.shippingCarrier || 'Not assigned'}</div>
-                    <div><strong>Tracking:</strong> {selectedOrder.trackingNumber || 'Not available'}</div>
-                    {selectedOrder.shippedAt && (
-                      <div><strong>Shipped:</strong> {new Date(selectedOrder.shippedAt).toLocaleDateString()}</div>
-                    )}
+                    <div><strong>Payment Provider:</strong> {selectedOrder.paymentProvider}</div>
+                    <div><strong>Payment Reference:</strong> {selectedOrder.paymentRef || 'N/A'}</div>
+                    <div><strong>Source:</strong> {selectedOrder.source || 'Direct'}</div>
+                    <div><strong>Subtotal:</strong> ${selectedOrder.subtotal?.toFixed(2)}</div>
+                    <div><strong>Shipping Fee:</strong> ${selectedOrder.shippingFee?.toFixed(2)}</div>
+                    <div><strong>Tax:</strong> ${selectedOrder.tax?.toFixed(2)}</div>
+                    <div><strong>Total:</strong> ${selectedOrder.total?.toFixed(2)}</div>
                   </div>
                 </div>
 
