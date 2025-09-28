@@ -3,25 +3,25 @@ import { storage } from '../storage';
 import { sendMlsPaymentConfirmation, sendMagnetPaymentConfirmation } from '../services/notifyPaid';
 import { generateListingServiceAgreement } from '../services/mlsPdfGenerator';
 
+// Import Stripe directly for v18.5.0
+const Stripe = require('stripe');
+
 // Initialize Stripe instance
 let stripe: any | null = null;
 
-async function getStripe(): Promise<any> {
+function getStripe(): any {
   if (!stripe) {
     if (!process.env.STRIPE_SECRET_KEY) {
       throw new Error('STRIPE_SECRET_KEY environment variable is not set');
     }
     
     try {
-      // Dynamic import with proper handling for Stripe 18.5.0+
-      const stripeModule = await import('stripe');
-      // Handle both CommonJS and ES module exports
-      const StripeConstructor = stripeModule.default || stripeModule;
-      stripe = new StripeConstructor(process.env.STRIPE_SECRET_KEY, {
+      stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
         apiVersion: '2024-12-18.acacia'
       });
+      console.log('✅ Stripe initialized successfully');
     } catch (error) {
-      console.error('Failed to import Stripe:', error);
+      console.error('❌ Failed to initialize Stripe:', error);
       throw new Error('Failed to initialize Stripe');
     }
   }
@@ -46,7 +46,7 @@ export async function handleStripeWebhook(req: Request, res: Response): Promise<
 
   try {
     // Verify webhook signature
-    const stripeInstance = await getStripe();
+    const stripeInstance = getStripe();
     event = stripeInstance.webhooks.constructEvent(req.body, sig, webhookSecret);
   } catch (err: any) {
     console.error('Webhook signature verification failed:', err.message);
