@@ -1,19 +1,19 @@
 import { Request, Response } from 'express';
-import Stripe from 'stripe';
+import * as Stripe from 'stripe';
 import { storage } from '../storage';
 import { sendMlsPaymentConfirmation, sendMagnetPaymentConfirmation } from '../services/notifyPaid';
 import { generateListingServiceAgreement } from '../services/mlsPdfGenerator';
 
 // Initialize Stripe instance
-let stripe: Stripe | null = null;
+let stripe: Stripe.Stripe | null = null;
 
-function getStripe(): Stripe {
+function getStripe(): Stripe.Stripe {
   if (!stripe) {
     if (!process.env.STRIPE_SECRET_KEY) {
       throw new Error('STRIPE_SECRET_KEY environment variable is not set');
     }
     
-    stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
+    stripe = new Stripe.Stripe(process.env.STRIPE_SECRET_KEY, {
       apiVersion: '2025-08-27.basil'
     });
   }
