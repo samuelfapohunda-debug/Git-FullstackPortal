@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
-import Stripe from 'stripe';
+import * as StripeModule from 'stripe';
+const Stripe = StripeModule.default;
 import { storage } from '../storage';
 import { sendMlsPaymentConfirmation, sendMagnetPaymentConfirmation } from '../services/notifyPaid';
 import { generateListingServiceAgreement } from '../services/mlsPdfGenerator';
