@@ -120,6 +120,58 @@ async function handlePaymentSuccess(event: Stripe.Event): Promise<void> {
 }
 
 /**
+ * Determine if this is a magnet purchase using multiple indicators
+ */
+async function isMagnetPurchase(eventData: any): Promise<boolean> {
+  // Strategy 1: Check metadata for explicit order type
+  if (eventData.metadata?.order_type === 'magnet' || eventData.metadata?.orderType === 'magnet') {
+    console.log('Magnet order detected via metadata order_type');
+    return true;
+  }
+  
+  // Strategy 2: Check for magnet-related line items or descriptions
+  if (eventData.line_items?.data) {
+    for (const item of eventData.line_items.data) {
+      const description = item.description?.toLowerCase() || '';
+      const productName = item.price?.product?.name?.toLowerCase() || '';
+      
+      if (description.includes('magnet') || description.includes('qr') || 
+          productName.includes('magnet') || productName.includes('qr')) {
+        console.log('Magnet order detected via line item description/product name');
+        return true;
+      }
+    }
+  }
+  
+  // Strategy 3: Check metadata for magnet-specific keys
+  if (eventData.metadata) {
+    const metadataKeys = Object.keys(eventData.metadata).join(' ').toLowerCase();
+    if (metadataKeys.includes('magnet') || metadataKeys.includes('qr')) {
+      console.log('Magnet order detected via metadata keys');
+      return true;
+    }
+  }
+  
+  // Strategy 4: Fallback to amount-based detection (more flexible)
+  if (eventData.amount_total) {
+    const amountCents = eventData.amount_total;
+    
+    // Allow for common magnet prices with some tax/discount tolerance (+/- $5)
+    const magnetPrices = [1900, 3500, 89900]; // $19, $35, $899
+    const tolerance = 500; // $5 tolerance
+    
+    for (const price of magnetPrices) {
+      if (Math.abs(amountCents - price) <= tolerance) {
+        console.log(`Magnet order detected via amount (${amountCents} ≈ ${price})`);
+        return true;
+      }
+    }
+  }
+  
+  return false;
+}
+
+/**
  * Extract order reference from Stripe event data
  */
 function extractOrderReference(eventData: any): any {
@@ -164,22 +216,27 @@ async function findMatchingOrder(orderReference: any, eventData: any): Promise<{
     }
 
     // Try magnet orders
-    // TODO: Implement when magnet order storage is available
-    // const magnetOrder = await storage.getMagnetOrder(orderReference.orderId);
-    // if (magnetOrder) {
-    //   return { order: magnetOrder, orderType: 'magnet' };
-    // }
+    try {
+      const magnetOrder = await storage.getOrderMagnetOrder(orderReference.orderId);
+      if (magnetOrder) {
+        console.log(`Found existing magnet order: ${magnetOrder.id}`);
+        return { order: magnetOrder, orderType: 'magnet' };
+      }
+    } catch (error) {
+      console.log('Order not found in magnet orders:', orderReference.orderId);
+    }
   }
 
   // Strategy 2: Create magnet order from Stripe checkout session
-  if (eventData.mode === 'payment' && eventData.customer_details?.email && eventData.amount_total) {
+  if (eventData.mode === 'payment' && eventData.customer_details?.email) {
     const email = eventData.customer_details.email;
-    const amountCents = eventData.amount_total;
     
-    console.log(`Checking for magnet purchase: email=${email}, amount=${amountCents}`);
+    console.log(`Checking for magnet purchase: email=${email}`);
     
-    // Check if this looks like a magnet purchase (common amounts: $19, $35, $899)
-    if (amountCents === 1900 || amountCents === 3500 || amountCents === 89900) {
+    // Check if this is a magnet purchase using multiple indicators
+    const isMagnetOrder = await isMagnetPurchase(eventData);
+    
+    if (isMagnetOrder) {
       console.log('Creating magnet order from Stripe session');
       
       try {
@@ -193,6 +250,7 @@ async function findMatchingOrder(orderReference: any, eventData: any): Promise<{
     
     // Look for recent MLS orders with matching email and amount
     try {
+      const amountCents = eventData.amount_total || 0;
       const recentMlsOrders = await storage.getMlsOrdersByEmailAndAmount(email, amountCents);
       if (recentMlsOrders.length > 0) {
         // Use the most recent order with 'info_saved' status
