@@ -1,15 +1,4 @@
 import { Request, Response } from 'express';
-// Use dynamic import to work around ES module issues
-let StripeConstructor: any = null;
-
-async function getStripeConstructor() {
-  if (!StripeConstructor) {
-    const stripeModule = await import('stripe');
-    // Handle different export patterns
-    StripeConstructor = stripeModule.default || stripeModule.Stripe || stripeModule;
-  }
-  return StripeConstructor;
-}
 import { storage } from '../storage';
 import { sendMlsPaymentConfirmation, sendMagnetPaymentConfirmation } from '../services/notifyPaid';
 import { generateListingServiceAgreement } from '../services/mlsPdfGenerator';
@@ -23,10 +12,17 @@ async function getStripe(): Promise<any> {
       throw new Error('STRIPE_SECRET_KEY environment variable is not set');
     }
     
-    const StripeClass = await getStripeConstructor();
-    stripe = new StripeClass(process.env.STRIPE_SECRET_KEY, {
-      apiVersion: '2025-08-27.basil'
-    });
+    try {
+      // Dynamic import with proper handling for Stripe 18.5.0
+      const stripeModule = await import('stripe');
+      const StripeConstructor = stripeModule.default;
+      stripe = new StripeConstructor(process.env.STRIPE_SECRET_KEY, {
+        apiVersion: '2024-12-18.acacia'
+      });
+    } catch (error) {
+      console.error('Failed to import Stripe:', error);
+      throw new Error('Failed to initialize Stripe');
+    }
   }
   return stripe;
 }
