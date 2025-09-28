@@ -1,19 +1,30 @@
 import { Request, Response } from 'express';
-import * as Stripe from 'stripe';
+// Use dynamic import to work around ES module issues
+let StripeConstructor: any = null;
+
+async function getStripeConstructor() {
+  if (!StripeConstructor) {
+    const stripeModule = await import('stripe');
+    // Handle different export patterns
+    StripeConstructor = stripeModule.default || stripeModule.Stripe || stripeModule;
+  }
+  return StripeConstructor;
+}
 import { storage } from '../storage';
 import { sendMlsPaymentConfirmation, sendMagnetPaymentConfirmation } from '../services/notifyPaid';
 import { generateListingServiceAgreement } from '../services/mlsPdfGenerator';
 
 // Initialize Stripe instance
-let stripe: Stripe.Stripe | null = null;
+let stripe: any | null = null;
 
-function getStripe(): Stripe.Stripe {
+async function getStripe(): Promise<any> {
   if (!stripe) {
     if (!process.env.STRIPE_SECRET_KEY) {
       throw new Error('STRIPE_SECRET_KEY environment variable is not set');
     }
     
-    stripe = new Stripe.Stripe(process.env.STRIPE_SECRET_KEY, {
+    const StripeClass = await getStripeConstructor();
+    stripe = new StripeClass(process.env.STRIPE_SECRET_KEY, {
       apiVersion: '2025-08-27.basil'
     });
   }
@@ -38,7 +49,7 @@ export async function handleStripeWebhook(req: Request, res: Response): Promise<
 
   try {
     // Verify webhook signature
-    const stripeInstance = getStripe();
+    const stripeInstance = await getStripe();
     event = stripeInstance.webhooks.constructEvent(req.body, sig, webhookSecret);
   } catch (err: any) {
     console.error('Webhook signature verification failed:', err.message);
