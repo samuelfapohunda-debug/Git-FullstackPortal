@@ -208,6 +208,83 @@ async function findMatchingOrder(orderReference: any, eventData: any): Promise<{
 }
 
 /**
+ * Create order with retry mechanism and audit logging
+ */
+async function createOrderWithRetry(orderData: any, sessionData: any, maxRetries: number = 3): Promise<any> {
+  let lastError: Error;
+  let attempt = 0;
+
+  for (attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      console.log(`📝 Order creation attempt ${attempt}/${maxRetries} for customer: ${orderData.customerEmail}`);
+      
+      // Create the main order
+      const magnetOrder = await storage.createOrderMagnetOrder(orderData);
+      
+      // Create audit trail for successful order creation
+      try {
+        await storage.createOrderMagnetAuditEvent({
+          orderId: magnetOrder.id,
+          actor: 'system',
+          type: 'order_created',
+          data: {
+            source: 'stripe_webhook',
+            stripeSessionId: sessionData.id,
+            customerEmail: orderData.customerEmail,
+            totalAmount: orderData.total,
+            attempt: attempt,
+            timestamp: new Date().toISOString()
+          }
+        });
+        console.log(`📋 Created audit trail for order: ${magnetOrder.id}`);
+      } catch (auditError) {
+        // Audit failure shouldn't block order creation
+        console.error(`⚠️  Failed to create audit trail for order ${magnetOrder.id}:`, auditError);
+      }
+
+      console.log(`✅ Order created successfully on attempt ${attempt}: ${magnetOrder.id}`);
+      return magnetOrder;
+      
+    } catch (error) {
+      lastError = error as Error;
+      console.error(`❌ Order creation attempt ${attempt} failed:`, {
+        error: lastError.message,
+        stack: lastError.stack,
+        customerEmail: orderData.customerEmail,
+        sessionId: sessionData.id,
+        attempt: attempt
+      });
+
+      // If this isn't the last attempt, wait before retrying
+      if (attempt < maxRetries) {
+        const delay = Math.pow(2, attempt) * 1000; // Exponential backoff: 2s, 4s, 8s
+        console.log(`⏳ Retrying order creation in ${delay}ms...`);
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }
+    }
+  }
+
+  // All retries failed - log comprehensive error and throw
+  const errorContext = {
+    message: 'Failed to create magnet order after all retry attempts',
+    attempts: maxRetries,
+    customerEmail: orderData.customerEmail,
+    customerName: orderData.customerName,
+    totalAmount: orderData.total,
+    stripeSessionId: sessionData.id,
+    lastError: lastError.message,
+    timestamp: new Date().toISOString()
+  };
+
+  console.error('🚨 CRITICAL: Order creation failed completely:', errorContext);
+  
+  // TODO: Consider sending alert to admin about failed order creation
+  // This represents lost revenue and requires immediate attention
+  
+  throw new Error(`Order creation failed after ${maxRetries} attempts: ${lastError.message}`);
+}
+
+/**
  * Create a magnet order from Stripe checkout session data
  */
 async function createMagnetOrderFromStripeSession(sessionData: any): Promise<any> {
@@ -253,16 +330,16 @@ async function createMagnetOrderFromStripeSession(sessionData: any): Promise<any
     paymentStatus: 'paid',
     paymentProvider: 'stripe',
     paymentRef: sessionData.id,
-    status: 'confirmed',
+    status: 'new',
     source: 'stripe_webhook',
   };
   
   console.log('Creating magnet order with data:', JSON.stringify(magnetOrderData, null, 2));
   
-  // Create the main order
-  const magnetOrder = await storage.createOrderMagnetOrder(magnetOrderData);
+  // Create the main order with retry mechanism
+  const magnetOrder = await createOrderWithRetry(magnetOrderData, sessionData);
   
-  console.log('Created magnet order:', magnetOrder.id);
+  console.log('✅ Successfully created magnet order:', magnetOrder.id);
   
   return magnetOrder;
 }
