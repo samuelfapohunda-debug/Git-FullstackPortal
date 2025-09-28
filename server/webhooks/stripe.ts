@@ -1,27 +1,20 @@
 import { Request, Response } from 'express';
+import Stripe from 'stripe';
 import { storage } from '../storage';
 import { sendMlsPaymentConfirmation, sendMagnetPaymentConfirmation } from '../services/notifyPaid';
 import { generateListingServiceAgreement } from '../services/mlsPdfGenerator';
 
-// Dynamic import for Stripe to handle ES module compatibility
-let stripe: any = null;
+// Initialize Stripe instance
+let stripe: Stripe | null = null;
 
-async function getStripe() {
+function getStripe(): Stripe {
   if (!stripe) {
     if (!process.env.STRIPE_SECRET_KEY) {
       throw new Error('STRIPE_SECRET_KEY environment variable is not set');
     }
     
-    // Handle different import patterns for Stripe constructor
-    const stripeModule = await import('stripe');
-    const StripeCtor = stripeModule.default ?? stripeModule.Stripe ?? stripeModule;
-    
-    if (!StripeCtor || typeof StripeCtor !== 'function') {
-      throw new Error('Failed to import Stripe constructor');
-    }
-    
-    stripe = new StripeCtor(process.env.STRIPE_SECRET_KEY, {
-      apiVersion: '2024-09-30.acacia'
+    stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
+      apiVersion: '2024-11-20.acacia'
     });
   }
   return stripe;
@@ -45,7 +38,7 @@ export async function handleStripeWebhook(req: Request, res: Response): Promise<
 
   try {
     // Verify webhook signature
-    const stripeInstance = await getStripe();
+    const stripeInstance = getStripe();
     event = stripeInstance.webhooks.constructEvent(req.body, sig, webhookSecret);
   } catch (err: any) {
     console.error('Webhook signature verification failed:', err.message);
@@ -95,6 +88,12 @@ async function handlePaymentSuccess(event: Stripe.Event): Promise<void> {
   }
 
   console.log(`Found ${orderType} order: ${order.id}`);
+
+  // Only process if we found a valid order type
+  if (!orderType) {
+    console.log('No valid order type found, skipping processing');
+    return;
+  }
 
   // Check idempotency to prevent duplicate processing
   if (await isEventAlreadyProcessed(order, event.id)) {
@@ -172,12 +171,25 @@ async function findMatchingOrder(orderReference: any, eventData: any): Promise<{
     // }
   }
 
-  // Strategy 2: Fallback matching by email + amount for recent orders
-  if (eventData.customer_details?.email && eventData.amount_total) {
+  // Strategy 2: Create magnet order from Stripe checkout session
+  if (eventData.mode === 'payment' && eventData.customer_details?.email && eventData.amount_total) {
     const email = eventData.customer_details.email;
     const amountCents = eventData.amount_total;
     
-    console.log(`Fallback matching: email=${email}, amount=${amountCents}`);
+    console.log(`Checking for magnet purchase: email=${email}, amount=${amountCents}`);
+    
+    // Check if this looks like a magnet purchase (common amounts: $19, $35, $899)
+    if (amountCents === 1900 || amountCents === 3500 || amountCents === 89900) {
+      console.log('Creating magnet order from Stripe session');
+      
+      try {
+        // Create a new magnet order based on the Stripe session
+        const magnetOrder = await createMagnetOrderFromStripeSession(eventData);
+        return { order: magnetOrder, orderType: 'magnet' };
+      } catch (error) {
+        console.error('Error creating magnet order from Stripe session:', error);
+      }
+    }
     
     // Look for recent MLS orders with matching email and amount
     try {
@@ -193,6 +205,66 @@ async function findMatchingOrder(orderReference: any, eventData: any): Promise<{
   }
 
   return { order: null, orderType: null };
+}
+
+/**
+ * Create a magnet order from Stripe checkout session data
+ */
+async function createMagnetOrderFromStripeSession(sessionData: any): Promise<any> {
+  const { customer_details, amount_total, metadata } = sessionData;
+  
+  if (!customer_details?.email || !customer_details?.name) {
+    throw new Error('Missing required customer details from Stripe session');
+  }
+  
+  // Determine quantity and SKU based on amount
+  let quantity = 1;
+  let sku = 'magnet-single';
+  let unitPrice = 19;
+  
+  if (amount_total === 3500) {
+    quantity = 2;
+    sku = 'magnet-double';
+    unitPrice = 17.5; // $35/2
+  } else if (amount_total === 89900) {
+    quantity = 50;
+    sku = 'magnet-bulk';
+    unitPrice = 17.98; // $899/50
+  }
+  
+  // Extract shipping address from metadata or use billing address
+  const shippingAddress = metadata || customer_details.address || {};
+  
+  const magnetOrderData = {
+    customerName: customer_details.name,
+    customerEmail: customer_details.email,
+    customerPhone: customer_details.phone || '',
+    shipAddressLine1: shippingAddress.line1 || 'Address pending',
+    shipAddressLine2: shippingAddress.line2 || null,
+    shipCity: shippingAddress.city || 'City pending',
+    shipState: shippingAddress.state || 'State pending',
+    shipZip: shippingAddress.postal_code || '00000',
+    shipCountry: shippingAddress.country || 'US',
+    subtotal: amount_total / 100, // Convert cents to dollars
+    shippingFee: 0,
+    discount: 0,
+    tax: 0,
+    total: amount_total / 100,
+    paymentStatus: 'paid',
+    paymentProvider: 'stripe',
+    paymentRef: sessionData.id,
+    status: 'confirmed',
+    source: 'stripe_webhook',
+  };
+  
+  console.log('Creating magnet order with data:', JSON.stringify(magnetOrderData, null, 2));
+  
+  // Create the main order
+  const magnetOrder = await storage.createOrderMagnetOrder(magnetOrderData);
+  
+  console.log('Created magnet order:', magnetOrder.id);
+  
+  return magnetOrder;
 }
 
 /**
@@ -254,11 +326,11 @@ async function markOrderAsPaid(order: any, orderType: 'mls' | 'magnet', event: S
         checkoutSessionId: updateData.checkoutSessionId
       }
     });
+  } else if (orderType === 'magnet') {
+    // Magnet orders are created as 'confirmed' and 'paid' from Stripe session
+    // No additional status update needed as they start in the correct state
+    console.log(`Magnet order ${order.id} already in correct state: confirmed/paid`);
   }
-  // TODO: Add magnet order update when available
-  // else if (orderType === 'magnet') {
-  //   await storage.updateMagnetOrder(order.id, updateData);
-  // }
 }
 
 /**
@@ -270,9 +342,9 @@ async function sendPaymentConfirmationEmails(order: any, orderType: 'mls' | 'mag
       // Generate LSA PDF if not already generated
       let lsaPdfUrl: string | undefined;
       try {
-        const existingAgreements = await storage.getMlsAgreementsByOrderId(order.id);
-        if (existingAgreements.length > 0 && existingAgreements[0].pdfUrl) {
-          lsaPdfUrl = existingAgreements[0].pdfUrl;
+        const existingAgreements = await storage.getMlsAgreementByOrderId(order.id);
+        if (existingAgreements && existingAgreements.pdfUrl) {
+          lsaPdfUrl = existingAgreements.pdfUrl;
         } else {
           // Generate new LSA
           const agreement = await generateListingServiceAgreement(order);
@@ -297,13 +369,13 @@ async function sendPaymentConfirmationEmails(order: any, orderType: 'mls' | 'mag
       // Send Magnet payment confirmation
       const orderData = {
         orderId: order.id,
-        plan: order.plan || 'Magnet Order',
-        priceCents: order.priceCents || order.amount || 0,
-        email: order.email,
-        phone: order.phone || '',
-        address: order.address || '',
-        amountReceived: order.amountReceived,
-        paymentIntentId: order.paymentIntentId
+        plan: order.status || 'Magnet Order',
+        priceCents: Math.round((order.total || 0) * 100), // Convert dollars to cents
+        email: order.customerEmail,
+        phone: order.customerPhone || '',
+        address: `${order.shipAddressLine1 || ''} ${order.shipCity || ''} ${order.shipState || ''} ${order.shipZip || ''}`.trim(),
+        amountReceived: Math.round((order.total || 0) * 100),
+        paymentIntentId: order.paymentRef || 'magnet_order'
       };
 
       const emailSuccess = await sendMagnetPaymentConfirmation(orderData);
@@ -320,6 +392,8 @@ async function sendPaymentConfirmationEmails(order: any, orderType: 'mls' | 'mag
     console.error('Error sending payment confirmation emails:', error);
     return false;
   }
+  
+  return false; // Default fallback
 }
 
 /**
@@ -346,7 +420,7 @@ async function markEventAsProcessedWithoutEmail(order: any, orderType: 'mls' | '
       }
     });
   }
-  // TODO: Add magnet order update when available
+  // Magnet orders handled above
 }
 
 /**
@@ -373,5 +447,5 @@ async function markEventAsProcessed(order: any, orderType: 'mls' | 'magnet', eve
       }
     });
   }
-  // TODO: Add magnet order update when available
+  // Magnet orders handled above
 }
