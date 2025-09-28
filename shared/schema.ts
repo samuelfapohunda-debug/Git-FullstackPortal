@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { pgTable, serial, varchar, text, integer, boolean, timestamp, json, numeric, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, serial, varchar, text, integer, boolean, timestamp, json, numeric, jsonb, pgEnum } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { sql } from "drizzle-orm";
 
@@ -481,6 +481,27 @@ export type CreateNoteRequest = z.infer<typeof createNoteSchema>;
 
 // Order Magnet System - Using Drizzle table definitions as source of truth
 
+// Enums for Order Magnet System
+export const orderMagnetPaymentStatusEnum = pgEnum('order_magnet_payment_status', [
+  'unpaid', 'paid', 'failed', 'refunded'
+]);
+
+export const orderMagnetOrderStatusEnum = pgEnum('order_magnet_order_status', [
+  'new', 'processing', 'shipped', 'delivered', 'canceled'
+]);
+
+export const orderMagnetActivationStatusEnum = pgEnum('order_magnet_activation_status', [
+  'inactive', 'active'
+]);
+
+export const orderMagnetBatchStatusEnum = pgEnum('order_magnet_batch_status', [
+  'open', 'submitted', 'completed', 'canceled'
+]);
+
+export const orderMagnetShipmentStatusEnum = pgEnum('order_magnet_shipment_status', [
+  'pending', 'shipped', 'delivered', 'failed'
+]);
+
 // Drizzle table definitions for Order Magnet System
 export const orderMagnetOrdersTable = pgTable("order_magnet_orders", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -496,14 +517,14 @@ export const orderMagnetOrdersTable = pgTable("order_magnet_orders", {
   shipZip: varchar("ship_zip", { length: 5 }).notNull(),
   shipCountry: varchar("ship_country", { length: 10 }).notNull().default('US'),
   subtotal: numeric("subtotal", { precision: 10, scale: 2, mode: 'number' }).notNull(),
-  shippingFee: numeric("shipping_fee", { precision: 10, scale: 2, mode: 'number' }).notNull().default('0'),
-  discount: numeric("discount", { precision: 10, scale: 2, mode: 'number' }).notNull().default('0'),
-  tax: numeric("tax", { precision: 10, scale: 2, mode: 'number' }).notNull().default('0'),
+  shippingFee: numeric("shipping_fee", { precision: 10, scale: 2, mode: 'number' }).notNull().default(0),
+  discount: numeric("discount", { precision: 10, scale: 2, mode: 'number' }).notNull().default(0),
+  tax: numeric("tax", { precision: 10, scale: 2, mode: 'number' }).notNull().default(0),
   total: numeric("total", { precision: 10, scale: 2, mode: 'number' }).notNull(),
-  paymentStatus: varchar("payment_status", { length: 20 }).notNull().default('unpaid'),
+  paymentStatus: orderMagnetPaymentStatusEnum("payment_status").notNull().default('unpaid'),
   paymentProvider: varchar("payment_provider", { length: 20 }).notNull().default('stripe'),
   paymentRef: varchar("payment_ref", { length: 255 }),
-  status: varchar("status", { length: 20 }).notNull().default('new'),
+  status: orderMagnetOrderStatusEnum("status").notNull().default('new'),
   source: varchar("source", { length: 100 }),
   utmSource: varchar("utm_source", { length: 100 }),
   utmMedium: varchar("utm_medium", { length: 100 }),
@@ -519,7 +540,7 @@ export const orderMagnetItemsTable = pgTable("order_magnet_items", {
   unitPrice: numeric("unit_price", { precision: 10, scale: 2, mode: 'number' }).notNull(),
   activationCode: varchar("activation_code", { length: 20 }).notNull().unique(),
   qrUrl: varchar("qr_url", { length: 500 }).notNull(),
-  activationStatus: varchar("activation_status", { length: 20 }).notNull().default('inactive'),
+  activationStatus: orderMagnetActivationStatusEnum("activation_status").notNull().default('inactive'),
   activatedAt: timestamp("activated_at"),
   activatedByEmail: varchar("activated_by_email", { length: 255 }),
   scanCount: integer("scan_count").notNull().default(0),
@@ -535,7 +556,7 @@ export const orderMagnetBatchesTable = pgTable("order_magnet_batches", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: varchar("name", { length: 255 }).notNull(),
   printerName: varchar("printer_name", { length: 255 }),
-  status: varchar("status", { length: 20 }).notNull().default('open'),
+  status: orderMagnetBatchStatusEnum("status").notNull().default('open'),
   unitCost: numeric("unit_cost", { precision: 10, scale: 2, mode: 'number' }),
   quantity: integer("quantity").notNull().default(0),
   submittedAt: timestamp("submitted_at"),
@@ -551,7 +572,7 @@ export const orderMagnetShipmentsTable = pgTable("order_magnet_shipments", {
   carrier: varchar("carrier", { length: 100 }),
   trackingNumber: varchar("tracking_number", { length: 100 }),
   labelUrl: varchar("label_url", { length: 500 }),
-  status: varchar("status", { length: 30 }).notNull().default('pending'),
+  status: orderMagnetShipmentStatusEnum("status").notNull().default('pending'),
   shippedAt: timestamp("shipped_at"),
   expectedDelivery: timestamp("expected_delivery"),
   deliveredAt: timestamp("delivered_at"),
