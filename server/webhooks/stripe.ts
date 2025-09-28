@@ -3,8 +3,7 @@ import { storage } from '../storage';
 import { sendMlsPaymentConfirmation, sendMagnetPaymentConfirmation } from '../services/notifyPaid';
 import { generateListingServiceAgreement } from '../services/mlsPdfGenerator';
 
-// Import Stripe directly for v18.5.0
-const Stripe = require('stripe');
+import * as Stripe from 'stripe';
 
 // Initialize Stripe instance
 let stripe: any | null = null;
@@ -16,8 +15,8 @@ function getStripe(): any {
     }
     
     try {
-      stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
-        apiVersion: '2024-12-18.acacia'
+      stripe = new (Stripe as any)(process.env.STRIPE_SECRET_KEY, {
+        apiVersion: '2024-06-20'
       });
       console.log('✅ Stripe initialized successfully');
     } catch (error) {
