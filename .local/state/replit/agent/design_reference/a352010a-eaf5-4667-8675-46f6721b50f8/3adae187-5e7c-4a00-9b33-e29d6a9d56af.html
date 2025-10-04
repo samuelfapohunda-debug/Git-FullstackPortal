@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agent Management Platform - Design Mockup</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    borderRadius: {
+                        lg: "var(--radius)",
+                        md: "calc(var(--radius) - 2px)",
+                        sm: "calc(var(--radius) - 4px)",
+                    },
+                    colors: {
+                        background: "var(--background)",
+                        foreground: "var(--foreground)",
+                        card: {
+                            DEFAULT: "var(--card)",
+                            foreground: "var(--card-foreground)",
+                        },
+                        popover: {
+                            DEFAULT: "var(--popover)",
+                            foreground: "var(--popover-foreground)",
+                        },
+                        primary: {
+                            DEFAULT: "var(--primary)",
+                            foreground: "var(--primary-foreground)",
+                        },
+                        secondary: {
+                            DEFAULT: "var(--secondary)",
+                            foreground: "var(--secondary-foreground)",
+                        },
+                        muted: {
+                            DEFAULT: "var(--muted)",
+                            foreground: "var(--muted-foreground)",
+                        },
+                        accent: {
+                            DEFAULT: "var(--accent)",
+                            foreground: "var(--accent-foreground)",
+                        },
+                        destructive: {
+                            DEFAULT: "var(--destructive)",
+                            foreground: "var(--destructive-foreground)",
+                        },
+                        border: "var(--border)",
+                        input: "var(--input)",
+                        ring: "var(--ring)",
+                    },
+                    fontFamily: {
+                        sans: ["var(--font-sans)"],
+                    }
+                },
+            }
+        };
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --background: hsl(210 40% 98%);
+            --foreground: hsl(222.2 84% 4.9%);
+            --card: hsl(0 0% 100%);
+            --card-foreground: hsl(222.2 84% 4.9%);
+            --popover: hsl(0 0% 100%);
+            --popover-foreground: hsl(222.2 84% 4.9%);
+            --primary: hsl(221.2 83.2% 53.3%);
+            --primary-foreground: hsl(210 40% 98%);
+            --secondary: hsl(210 40% 96%);
+            --secondary-foreground: hsl(222.2 84% 4.9%);
+            --muted: hsl(210 40% 96%);
+            --muted-foreground: hsl(215.4 16.3% 46.9%);
+            --accent: hsl(210 40% 96%);
+            --accent-foreground: hsl(222.2 84% 4.9%);
+            --destructive: hsl(0 84.2% 60.2%);
+            --destructive-foreground: hsl(210 40% 98%);
+            --border: hsl(214.3 31.8% 91.4%);
+            --input: hsl(214.3 31.8% 91.4%);
+            --ring: hsl(221.2 83.2% 53.3%);
+            --radius: 8px;
+            --font-sans: 'Inter', system-ui, sans-serif;
+        }
+        
+        body {
+            font-family: var(--font-sans);
+        }
+        
+        .page {
+            display: none;
+        }
+        
+        .page.active {
+            display: block;
+        }
+        
+        .page-transition {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="bg-background text-foreground">
+    <!-- Navigation -->
+    <nav class="fixed top-0 left-0 right-0 bg-card border-b border-border z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <div class="flex items-center space-x-4">
+                    <div class="flex items-center space-x-2">
+                        <i class="fas fa-user-tie text-primary text-xl"></i>
+                        <span class="font-semibold text-lg">AgentHub</span>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <button onclick="showPage('home')" class="nav-btn px-3 py-2 rounded-md text-sm font-medium hover:bg-accent transition-colors">Home</button>
+                    <button onclick="showPage('onboarding')" class="nav-btn px-3 py-2 rounded-md text-sm font-medium hover:bg-accent transition-colors">Setup</button>
+                    <button onclick="showPage('dashboard')" class="nav-btn px-3 py-2 rounded-md text-sm font-medium hover:bg-accent transition-colors">Dashboard</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Home Page (Product) -->
+    <!-- @COMPONENT: HomePage -->
+    <div id="home" class="page active page-transition">
+        <div class="pt-16">
+            <!-- Hero Section -->
+            <!-- Modern office workspace with people collaborating around computers -->
+            <section class="relative bg-gradient-to-br from-primary to-blue-600 text-primary-foreground">
+                <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-24">
+                    <div class="grid lg:grid-cols-2 gap-12 items-center">
+                        <div>
+                            <h1 class="text-4xl lg:text-6xl font-bold mb-6">
+                                Streamline Your 
+                                <span class="text-yellow-300">Agent Operations</span>
+                            </h1>
+                            <p class="text-xl mb-8 text-blue-100">
+                                Powerful scheduling, QR code generation, and workflow automation for modern business agents. Get set up in minutes.
+                            </p>
+                            <div class="flex flex-col sm:flex-row gap-4">
+                                <button onclick="showPage('onboarding')" class="bg-white text-primary px-8 py-4 rounded-lg font-semibold hover:bg-gray-100 transition-colors">
+                                    Get Started Free
+                                </button>
+                                <button class="border-2 border-white text-white px-8 py-4 rounded-lg font-semibold hover:bg-white hover:text-primary transition-colors">
+                                    Watch Demo
+                                </button>
+                            </div>
+                        </div>
+                        <div class="relative">
+                            <!-- A modern dashboard interface showing analytics and charts on a computer screen -->
+                            <img src="https://images.unsplash.com/photo-1551434678-e076c223a692?ixlib=rb-4.0.3&ixid=MnwxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8&auto=format&fit=crop&w=800&h=600" 
+                                 alt="Dashboard analytics interface" 
+                                 class="rounded-xl shadow-2xl" />
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Features Section -->
+            <section class="py-24 bg-background">
+                <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div class="text-center mb-16">
+                        <h2 class="text-3xl lg:text-4xl font-bold mb-4">Everything You Need to Manage Agents</h2>
+                        <p class="text-lg text-muted-foreground max-w-2xl mx-auto">
+                            Comprehensive tools for scheduling, communication, and workflow automation.
+                        </p>
+                    </div>
+                    
+                    <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
+                        <div class="bg-card p-8 rounded-xl border border-border hover:shadow-lg transition-shadow">
+                            <div class="w-12 h-12 bg-primary/10 rounded-lg flex items-center justify-center mb-4">
+                                <i class="fas fa-qrcode text-primary text-xl"></i>
+                            </div>
+                            <h3 class="text-xl font-semibold mb-3">QR Code Generation</h3>
+                            <p class="text-muted-foreground">
+                                Instantly generate QR codes for agent onboarding, event registration, and quick access links.
+                            </p>
+                        </div>
+                        
+                        <div class="bg-card p-8 rounded-xl border border-border hover:shadow-lg transition-shadow">
+                            <div class="w-12 h-12 bg-primary/10 rounded-lg flex items-center justify-center mb-4">
+                                <i class="fas fa-calendar-alt text-primary text-xl"></i>
+                            </div>
+                            <h3 class="text-xl font-semibold mb-3">Calendar Integration</h3>
+                            <p class="text-muted-foreground">
+                                Seamless ICS calendar support with automated scheduling and event management.
+                            </p>
+                        </div>
+                        
+                        <div class="bg-card p-8 rounded-xl border border-border hover:shadow-lg transition-shadow">
+                            <div class="w-12 h-12 bg-primary/10 rounded-lg flex items-center justify-center mb-4">
+                                <i class="fas fa-cog text-primary text-xl"></i>
+                            </div>
+                            <h3 class="text-xl font-semibold mb-3">Automated Jobs</h3>
+                            <p class="text-muted-foreground">
+                                Set up recurring tasks and automated workflows to streamline operations.
+                            </p>
+                        </div>
+                        
+                        <div class="bg-card p-8 rounded-xl border border-border hover:shadow-lg transition-shadow">
+                            <div class="w-12 h-12 bg-primary/10 rounded-lg flex items-center justify-center mb-4">
+                                <i class="fas fa-database text-primary text-xl"></i>
+                            </div>
+                            <h3 class="text-xl font-semibold mb-3">Data Management</h3>
+                            <p class="text-muted-foreground">
+                                Robust PostgreSQL integration with secure data handling and validation.
+                            </p>
+                        </div>
+                        
+                        <div class="bg-card p-8 rounded-xl border border-border hover:shadow-lg transition-shadow">
+                            <div class="w-12 h-12 bg-primary/10 rounded-lg flex items-center justify-center mb-4">
+                                <i class="fas fa-shield-alt text-primary text-xl"></i>
+                            </div>
+                            <h3 class="text-xl font-semibold mb-3">Secure Tokens</h3>
+                            <p class="text-muted-foreground">
+                                Unique token-based authentication and secure access management for all agents.
+                            </p>
+                        </div>
+                        
+                        <div class="bg-card p-8 rounded-xl border border-border hover:shadow-lg transition-shadow">
+                            <div class="w-12 h-12 bg-primary/10 rounded-lg flex items-center justify-center mb-4">
+                                <i class="fas fa-envelope text-primary text-xl"></i>
+                            </div>
+                            <h3 class="text-xl font-semibold mb-3">Email Integration</h3>
+                            <p class="text-muted-foreground">
+                                Automated email notifications and communication tools for agent coordination.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- CTA Section -->
+            <section class="py-24 bg-muted">
+                <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+                    <h2 class="text-3xl lg:text-4xl font-bold mb-4">Ready to Get Started?</h2>
+                    <p class="text-lg text-muted-foreground mb-8">
+                        Join thousands of businesses streamlining their agent operations with AgentHub.
+                    </p>
+                    <button onclick="showPage('onboarding')" class="bg-primary text-primary-foreground px-8 py-4 rounded-lg font-semibold hover:bg-primary/90 transition-colors">
+                        Start Your Free Trial
+                    </button>
+                </div>
+            </section>
+        </div>
+    </div>
+    <!-- @END_COMPONENT: HomePage -->
+
+    <!-- Onboarding Page -->
+    <!-- @COMPONENT: OnboardingPage -->
+    <div id="onboarding" class="page page-transition">
+        <div class="pt-16 min-h-screen bg-background">
+            <div class="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+                <div class="bg-card rounded-xl border border-border shadow-sm p-8">
+                    <div class="text-center mb-8">
+                        <div class="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4">
+                            <i class="fas fa-rocket text-primary text-2xl"></i>
+                        </div>
+                        <h1 class="text-3xl font-bold mb-2">Agent Setup</h1>
+                        <p class="text-muted-foreground">Complete your agent profile to get started</p>
+                        <div class="mt-4 bg-muted px-3 py-2 rounded-md text-sm">
+                            <span class="text-muted-foreground">Setup Token:</span> 
+                            <span class="font-mono font-medium" data-mock="true">abc123xyz</span>
+                        </div>
+                    </div>
+
+                    <form class="space-y-6">
+                        <!-- @STATE: formData:object = {} -->
+                        <div class="grid md:grid-cols-2 gap-6">
+                            <div>
+                                <label for="firstName" class="block text-sm font-medium mb-2">First Name</label>
+                                <input 
+                                    type="text" 
+                                    id="firstName" 
+                                    data-bind="formData.firstName"
+                                    data-mock="true"
+                                    placeholder="John"
+                                    class="w-full px-3 py-2 border border-input rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
+                                />
+                            </div>
+                            <div>
+                                <label for="lastName" class="block text-sm font-medium mb-2">Last Name</label>
+                                <input 
+                                    type="text" 
+                                    id="lastName"
+                                    data-bind="formData.lastName" 
+                                    data-mock="true"
+                                    placeholder="Doe"
+                                    class="w-full px-3 py-2 border border-input rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring focusLet me analyze this request carefully. The user is asking for a monorepo setup with two apps - a Node.js/Express server and a React web app. This isn't really a design mockup request for a UI - it's more of a development setup request. 
+
+However, the instruction says I'm a design consultant who creates design mockups, and I should generate a "project's design mockup file". I think they want me to create a visual representation or documentation of the monorepo structure and setup.
+
+Looking at the design decision framework:
+- This is utility-focused (development tooling setup)
+- Information-dense (project structure, configurations)
+- Function-differentiated (developer tooling)
+- Stability-valued (project structure should remain consistent)
+- Standard patterns sufficient (using established monorepo patterns)
+
+This clearly falls into the Design System Approach category, specifically something that would work well with a clean, documentation-focused design.
+
+I should create an HTML mockup that visualizes:
+1. The monorepo structure
+2. Package.json configurations
+3. Folder structures for both apps
+4. Setup instructions
+5. API endpoints and routing
+
+I'll use a clean, documentation-style design similar to GitHub or GitLab project pages, with clear typography and well-organized sections.Er4LCkgIBxACGAIqQGY7zZx/fIAvJraxM5w3fMrJhwQS2PbqvK4MFokiE3XwHmNB+3wLPBafLbcyX62fcY0cIj/SUyWnRqpN8AaKeCQSDP3DIwwRFLryQI4a/hoMLiOmNe+dXuD7PcsfIjA18woNcO46w2ia3NMkDLE+ErJFT28cN3PH7dBeJbht1XYAA4HnsiNCFM9rSWzt8ksqowrERnGSVrOYRSRwJ+hNJ/kEZibDywzzXmDGOuPZX/vW+sokEqDMXqHNNAQDZNNhxU3UF/ohm4QR/0N5ZjtT56mGQT/EoirvunrpUox6mBnu1fuPYSXEP3UrcKj6stwG3NHG4zf/+WtIGE82deIvLXJz1J9nx3iphaCbQe+Qr0osDCL2ZtMhAb+i+DV1yppgdLYe6vxuWtvjLeRNXAhaoIs0ez3PS5eU7PBw4Smjs6VBxdaA74XS/3JuvUVtiADZwQm0tbUJd9YrBgA2xHnJSXFiLT9reIcz9XGUWRcziWmVWL9WIOwhBjfjOHIL/ewv23OAcgz/N20SrcciN8emPvMqKonKmdVIWJFNjXtqPQUntRln8+g7NzkvaZx2LmC2UbmjhUvlYBLdDE8qHU2Q/zFg5q1fnu1PJDMU9m6m3cRQpQ17OjXI9LMYxqUXZ+qETjYRrT6fADNju1zAlbAEOz6XZTcTMlwaMsHGrDpRRfRO+BoU5TxlE+A+xkehjZGAzMkGCEAX+ilv3Jjhg3YXX+WEeyv2YjWwytTG56In6qMtIhn/bsjgGzNc9Qwp8bBwQJxXqAzYide2hpeLyr3uiaC4JeJ4R6DhLkKbHBxlOBm9+Tpk5XNToFzzOxU1GhtkAf5hbo+Ubx+CRBA6Wnexxaq91eUUCLI0BuliCL6F8RD+34u6yFrnqytf8g3Rn2q1K1R/k9ESvVxx3IL9ycYtEGgDkv5rxvBEf7WqFdrF0CSiwPLOHpHTXRMEHEAYBlB2m7Z37Nu6ugukGSeqB6D3P/Wik29ZI/qrYjypw6UkppW3x1xIGpaRZYzRwOUcXG/uOVguOxWbbDB6aamFiUEUxaThoRcgkZTkC5sWdo1Nx9hBdrGw1iYWbmUY0eeyWg6YTGmFPCPY0EZA6A0K0rFuRKjzRpTWfOMqT6+zh5Pc9WMO4xPOQiY6gAuQN7a4Pg42vLRpzwTTLOIABoJ7hA/w7kYriMXGaAaQ2yJjFii8utsGXZcpuxBWn3UczTb7MqaDzBqNFQ06/uBYJpypZkdtDGe+sXlcOv7FSywqcIzANy+2FNwe7dcAD3CD8lW3OXFHfdFoJwsqjKJ6peP7iWbK+DHX0hL+qhjlVcrtOwbxxx3H7CiQZ4ceqp9S4ot+fgsjh1YZvivqzHcykS1XfTRMuOjddav9imtxFx7Ryp5AHw6erefmdbC/0Rs8fezC1RDrgn51dT+JFRZB5eMhlZzMvxD4UldZ5Mq18/Ccnrq0Qvnff1E4c6lyp+9f88cDdRS9Uc1C0TXJHwcFeOfpDq1/o4BAP369yRdXqOtny7uxAitLNSPrJZDcWgOtZhi6bfioHoSJK6n9Ju+doAPdtBtLvxH1HraIiA4ivUl0J5B4mlNjw3nWEZvKY7wgO2MWl1jsqr06fS4GlaxBs+mrbYIWtfxBbfOE/J4uOGdcLDV28xEwNdPnMr4Rv3iGjKjTbCt84yZhcpmyWpQtVrqFlb9NvFfdnWOe4RAScertNlwdZMzQtLmxFXvHySFSARTMmu7khvuGtEnjViYCkEnG3h4Yzz55UsIF79h1nYtEoeN+9OoD2dVeyT2B23QFXjDg+/1SIT4Ma2Em6709sW/78RUMxD/up4czqKLBHBOQ1qgAekBUjj0HnHg/xpKn7an5DcB2243/ZEH6AL+2TSbzSsAXsduJA8AMZkoRXVO3D4GulSo014laLr+wBcYjxLBCF4s4FijC6VqCfa3fGaL1ZRhYyMQEKC5eGAE=# style
+Design System Approach using clean documentation styling inspired by GitHub/GitLab project pages. Color palette features dark slate backgrounds with bright accent colors for code blocks. Typography uses system fonts with monospace for code. Layout employs card-based sections with clear hierarchy. Components include file tree visualizations, code blocks, and configuration panels. Interaction patterns focus on clear navigation and readable code presentation.
+
+# directory_structure
+```json
+[
+     {"path": "production_design_mockup.html", "status": "new"}
+]
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monorepo Project Setup - Development Documentation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+    tailwind.config = {
+        theme: {
+            extend: {
+                borderRadius: {
+                    lg: "var(--radius)",
+                    md: "calc(var(--radius) - 2px)",
+                    sm: "calc(var(--radius) - 4px)",
+                },
+                colors: {
+                    background: "var(--background)",
+                    foreground: "var(--foreground)",
+                    card: {
+                        DEFAULT: "var(--card)",
+                        foreground: "var(--card-foreground)",
+                    },
+                    primary: {
+                        DEFAULT: "var(--primary)",
+                        foreground: "var(--primary-foreground)",
+                    },
+                    secondary: {
+                        DEFAULT: "var(--secondary)",
+                        foreground: "var(--secondary-foreground)",
+                    },
+                    muted: {
+                        DEFAULT: "var(--muted)",
+                        foreground: "var(--muted-foreground)",
+                    },
+                    accent: {
+                        DEFAULT: "var(--accent)",
+                        foreground: "var(--accent-foreground)",
+                    },
+                    border: "var(--border)",
+                    input: "var(--input)",
+                    ring: "var(--ring)",
+                },
+                fontFamily: {
+                    sans: ["var(--font-sans)"],
+                    mono: ["var(--font-mono)"],
+                }
+            },
+        }
+    };
+    </script>
+    <style>
+        :root {
+            --background: hsl(240 10% 3.9%);
+            --foreground: hsl(0 0% 98%);
+            --card: hsl(240 10% 3.9%);
+            --card-foreground: hsl(0 0% 98%);
+            --primary: hsl(142.1 76.2% 36.3%);
+            --primary-foreground: hsl(355.7 100% 97.3%);
+            --secondary: hsl(240 3.7% 15.9%);
+            --secondary-foreground: hsl(0 0% 98%);
+            --muted: hsl(240 3.7% 15.9%);
+            --muted-foreground: hsl(240 5% 64.9%);
+            --accent: hsl(12 6.5% 15.1%);
+            --accent-foreground: hsl(0 0% 98%);
+            --border: hsl(240 3.7% 15.9%);
+            --input: hsl(240 3.7% 15.9%);
+            --ring: hsl(142.4 71.8% 29.2%);
+            --radius: 0.75rem;
+            --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+            --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", Menlo, monospace;
+        }
+    </style>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+</head>
+<body class="bg-background text-foreground font-sans">
+    <!-- @COMPONENT: Header -->
+    <header class="border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-50">
+        <div class="container mx-auto px-6 py-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-4">
+                    <div class="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
+                        <i class="fas fa-code text-primary-foreground"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold text-foreground">Monorepo Project</h1>
+                        <p class="text-sm text-muted-foreground">Full-stack TypeScript Application</p>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <span class="px-3 py-1 bg-primary/10 text-primary rounded-full text-sm font-medium">
+                        <i class="fas fa-circle text-xs mr-2"></i>Ready to Deploy
+                    </span>
+                </div>
+            </div>
+        </div>
+    </header>
+    <!-- @END_COMPONENT: Header -->
+
+    <main class="container mx-auto px-6 py-8">
+        <!-- @COMPONENT: Overview Section -->
+        <section class="mb-12">
+            <div class="grid lg:grid-cols-3 gap-8">
+                <div class="lg:col-span-2">
+                    <h2 class="text-3xl font-bold mb-6">Project Overview</h2>
+                    <div class="bg-card border border-border rounded-lg p-6 mb-6">
+                        <p class="text-muted-foreground mb-4">
+                            A production-ready monorepo featuring a Node.js/Express server and React web application, 
+                            configured with TypeScript, Yarn workspaces, and modern development tooling.
+                        </p>
+                        <div class="grid md:grid-cols-2 gap-4">
+                            <div class="flex items-center space-x-3">
+                                <div class="w-8 h-8 bg-blue-500/10 rounded-lg flex items-center justify-center">
+                                    <i class="fas fa-server text-blue-400"></i>
+                                </div>
+                                <div>
+                                    <h4 class="font-semibold">Server App</h4>
+                                    <p class="text-sm text-muted-foreground">Express + TypeScript + PostgreSQL</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center space-x-3">
+                                <div class="w-8 h-8 bg-cyan-500/10 rounded-lg flex items-center justify-center">
+                                    <i class="fas fa-desktop text-cyan-400"></i>
+                                </div>
+                                <div>
+                                    <h4 class="font-semibold">Web App</h4>
+                                    <p class="text-sm text-muted-foreground">React + Vite + TailwindCSS</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="space-y-4">
+                    <div class="bg-card border border-border rounded-lg p-4">
+                        <h3 class="font-semibold mb-3 flex items-center">
+                            <i class="fas fa-play-circle text-primary mr-2"></i>
+                            Quick Start
+                        </h3>
+                        <div class="space-y-2 text-sm">
+                            <div class="bg-muted rounded p-2 font-mono">yarn install</div>
+                            <div class="bg-muted rounded p-2 font-mono">yarn dev</div>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-card border border-border rounded-lg p-4">
+                        <h3 class="font-semibold mb-3 flex items-center">
+                            <i class="fas fa-tools text-accent mr-2"></i>
+                            Tech Stack
+                        </h3>
+                        <div class="flex flex-wrap gap-2">
+                            <span class="px-2 py-1 bg-primary/10 text-primary rounded text-xs">TypeScript</span>
+                            <span class="px-2 py-1 bg-blue-500/10 text-blue-400 rounded text-xs">Express</span>
+                            <span class="px-2 py-1 bg-cyan-500/10 text-cyan-400 rounded text-xs">React</span>
+                            <span class="px-2 py-1 bg-purple-500/10 text-purple-400 rounded text-xs">Vite</span>
+                            <span class="px-2 py-1 bg-green-500/10 text-green-400 rounded text-xs">PostgreSQL</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <!-- @END_COMPONENT: Overview Section -->
+
+        <!-- @COMPONENT: Project Structure -->
+        <section class="mb-12">
+            <h2 class="text-2xl font-bold mb-6 flex items-center">
+                <i class="fas fa-folder-tree text-primary mr-3"></i>
+                Project Structure
+            </h2>
+            
+            <div class="grid lg:grid-cols-2 gap-6">
+                <div class="bg-card border border-border rounded-lg p-6">
+                    <h3 class="font-semibold mb-4 flex items-center">
+                        <i class="fas fa-folder text-yellow-400 mr-2"></i>
+                        Directory Tree
+                    </h3>
+                    <div class="font-mono text-sm space-y-1 text-muted-foreground">
+                        <div class="text-foreground font-bold">project-root/</div>
+                        <div class="ml-2">├── <span class="text-blue-400">packages/</span></div>
+                        <div class="ml-4">│   ├── <span class="text-cyan-400">server/</span></div>
+                        <div class="ml-6">│   │   ├── src/</div>
+                        <div class="ml-8">│   │   │   ├── <span class="text-green-400">index.ts</span></div>
+                        <div class="ml-8">│   │   │   ├── <span class="text-purple-400">config.ts</span></div>
+                        <div class="ml-8">│   │   │   ├── routes/</div>
+                        <div class="ml-8">│   │   │   ├── lib/</div>
+                        <div class="ml-8">│   │   │   ├── jobs/</div>
+                        <div class="ml-8">│   │   │   └── types/</div>
+                        <div class="ml-6">│   │   └── <span class="text-orange-400">package.json</span></div>
+                        <div class="ml-4">│   └── <span class="text-cyan-400">web/</span></div>
+                        <div class="ml-6">│       ├── src/</div>
+                        <div class="ml-8">│       │   ├── <span class="text-green-400">main.tsx</span></div>
+                        <div class="ml-8">│       │   ├── pages/</div>
+                        <div class="ml-8">│       │   ├── components/</div>
+                        <div class="ml-8">│       │   └── <span class="text-purple-400">constants.ts</span></div>
+                        <div class="ml-6">│       └── <span class="text-orange-400">package.json</span></div>
+                        <div class="ml-2">├── <span class="text-orange-400">package.json</span></div>
+                        <div class="ml-2">├── <span class="text-gray-400">.editorconfig</span></div>
+                        <div class="ml-2">├── <span class="text-gray-400">.prettierrc</span></div>
+                        <div class="ml-2">└── <span class="text-green-400">README.md</span></div>
+                    </div>
+                </div>
+
+                <div class="space-y-4">
+                    <div class="bg-card border border-border rounded-lg p-4">
+                        <h4 class="font-semibold mb-3 flex items-center">
+                            <i class="fas fa-server text-blue-400 mr-2"></i>
+                            Server Features
+                        </h4>
+                        <ul class="text-sm space-y-2">
+                            <li class="flex items-center"><i class="fas fa-check text-primary mr-2 w-4"></i>Express routing with TypeScript</li>
+                            <li class="flex items-center"><i class="fas fa-check text-primary mr-2 w-4"></i>Zod validation schemas</li>
+                            <li class="flex items-center"><i class="fas fa-check text-primary mr-2 w-4"></i>PostgreSQL integration</li>
+                            <li class="flex items-center"><i class="fas fa-check text-primary mr-2 w-4"></i>Scheduled jobs with node-cron</li>
+                            <li class="flex items-center"><i class="fas fa-check text-primary mr-2 w-4"></i>QR code generation</li>
+                            <li class="flex items-center"><i class="fas fa-check text-primary mr-2 w-4"></i>ICS calendar support</li>
+                        </ul>
+                    </div>
+
+                    <div class="bg-card border border-border rounded-lg p-4">
+                        <h4 class="font-semibold mb-3 flex items-center">
+                            <i class="fas fa-desktop text-cyan-400 mr-2"></i>
+                            Web Features
+                        </h4>
+                        <ul class="text-sm space-y-2">
+                            <li class="flex items-center"><i class="fas fa-check text-primary mr-2 w-4"></i>React 18 with TypeScript</li>
+                            <li class="flex items-center"><i class="fas fa-check text-primary mr-2 w-4"></i>Vite for fast development</li>
+                            <li class="flex items-center"><i class="fas fa-check text-primary mr-2 w-4"></i>React Router navigation</li>
+                            <li class="flex items-center"><i class="fas fa-check text-primary mr-2 w-4"></i>TailwindCSS styling</li>
+                            <li class="flex items-center"><i class="fas fa-check text-primary mr-2 w-4"></i>Responsive design</li>
+                            <li class="flex items-center"><i class="fas fa-check text-primary mr-2 w-4"></i>Shared API constants</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <!-- @END_COMPONENT: Project Structure -->
+
+        <!-- @COMPONENT: Configuration Files -->
+        <section class="mb-12">
+            <h2 class="text-2xl font-bold mb-6 flex items-center">
+                <i class="fas fa-cog text-primary mr-3"></i>
+                Configuration Files
+            </h2>
+            
+            <div class="grid lg:grid-cols-2 gap-6">
+                <!-- Root Package.json -->
+                <div class="bg-card border border-border rounded-lg">
+                    <div class="p-4 border-b border-border">
+                        <h3 class="font-semibold flex items-center">
+                            <i class="fas fa-file-code text-orange-400 mr-2"></i>
+                            Root package.json
+                        </h3>
+                    </div>
+                    <div class="p-4">
+                        <pre class="text-xs bg-muted rounded p-3 overflow-x-auto font-mono"><code>{
+  "name": "monorepo-app",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently \"yarn workspace server dev\" \"yarn workspace web dev\"",
+    "build": "yarn workspace server build && yarn workspace web build",
+    "start": "yarn workspace server start"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0",
+    "prettier": "^3.0.0",
+    "concurrently": "^8.0.0"
+  }
+}</code></pre>
+                    </div>
+                </div>
+
+                <!-- Server Package.json -->
+                <div class="bg-card border border-border rounded-lg">
+                    <div class="p-4 border-b border-border">
+                        <h3 class="font-semibold flex items-center">
+                            <i class="fas fa-server text-blue-400 mr-2"></i>
+                            Server package.json
+                        </h3>
+                    </div>
+                    <div class="p-4">
+                        <pre class="text-xs bg-muted rounded p-3 overflow-x-auto font-mono"><code>{
+  "name": "server",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "express": "^4.18.0",
+    "zod": "^3.22.0",
+    "dotenv": "^16.3.0",
+    "pg": "^8.11.0",
+    "node-cron": "^3.0.0",
+    "qrcode": "^1.5.0",
+    "ics": "^3.7.0",
+    "nanoid": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.0",
+    "@types/node": "^20.0.0",
+    "@types/pg": "^8.10.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.0.0"
+  }
+}</code></pre>
+                    </div>
+                </div>
+
+                <!-- Web Package.json -->
+                <div class="bg-card border border-border rounded-lg">
+                    <div class="p-4 border-b border-border">
+                        <h3 class="font-semibold flex items-center">
+                            <i class="fas fa-desktop text-cyan-400 mr-2"></i>
+                            Web package.json
+                        </h3>
+                    </div>
+                    <div class="p-4">
+                        <pre class="text-xs bg-muted rounded p-3 overflow-x-auto font-mono"><code>{
+  "name": "web",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-router-dom": "^6.15.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.2.0",
+    "@types/react-dom": "^18.2.0",
+    "@vitejs/plugin-react": "^4.0.0",
+    "autoprefixer": "^10.4.0",
+    "postcss": "^8.4.0",
+    "tailwindcss": "^3.3.0",
+    "typescript": "^5.0.0",
+    "vite": "^4.4.0"
+  }
+}</code></pre>
+                    </div>
+                </div>
+
+                <!-- Prettier Config -->
+                <div class="bg-card border border-border rounded-lg">
+                    <div class="p-4 border-b border-border">
+                        <h3 class="font-semibold flex items-center">
+                            <i class="fas fa-palette text-purple-400 mr-2"></i>
+                            .prettierrc & .editorconfig
+                        </h3>
+                    </div>
+                    <div class="p-4 space-y-4">
+                        <div>
+                            <h4 class="text-sm font-medium mb-2">.prettierrc</h4>
+                            <pre class="text-xs bg-muted rounded p-3 font-mono"><code>{
+  "semi": true,
+  "trailingComma": "es5",
+  "singleQuote": true,
+  "tabWidth": 2,
+  "useTabs": false
+}</code></pre>
+                        </div>
+                        <div>
+                            <h4 class="text-sm font-medium mb-2">.editorconfig</h4>
+                            <pre class="text-xs bg-muted rounded p-3 font-mono"><code>root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true</code></pre>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <!-- @END_COMPONENT: Configuration Files -->
+
+        <!-- @COMPONENT: API Endpoints -->
+        <section class="mb-12">
+            <h2 class="text-2xl font-bold mb-6 flex items-center">
+                <i class="fas fa-route text-primary mr-3"></i>
+                API Endpoints & Routes
+            </h2>
+            
+            <div class="grid lg:grid-cols-2 gap-6">
+                <div class="bg-card border border-border rounded-lg p-6">
+                    <h3 class="font-semibold mb-4 flex items-center">
+                        <i class="fas fa-server text-blue-400 mr-2"></i>
+                        Server Routes
+                    </h3>
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between p-3 bg-muted rounded">
+                            <div class="flex items-center">
+                                <span class="px-2 py-1 bg-primary text-primary-foreground rounded text-xs font-mono mr-3">GET</span>
+                                <span class="font-mono text-sm">/health</span>
+                            </div>
+                            <span class="text-xs text-muted-foreground">Health check</span>
+                        </div>
+                        <div class="flex items-center justify-between p-3 bg-muted rounded">
+                            <div class="flex items-center">
+                                <span class="px-2 py-1 bg-blue-500 text-white rounded text-xs font-mono mr-3">POST</span>
+                                <span class="font-mono text-sm">/api/auth/*</span>
+                            </div>
+                            <span class="text-xs text-muted-foreground">Authentication</span>
+                        </div>
+                        <div class="flex items-center justify-between p-3 bg-muted rounded">
+                            <div class="flex items-center">
+                                <span class="px-2 py-1 bg-primary text-primary-foreground rounded text-xs font-mono mr-3">GET</span>
+                                <span class="font-mono text-sm">/api/qr/*</span>
+                            </div>
+                            <span class="text-xs text-muted-foreground">QR generation</span>
+                        </div>
+                        <div class="flex items-center justify-between p-3 bg-muted rounded">
+                            <div class="flex items-center">
+                                <span class="px-2 py-1 bg-purple-500 text-white rounded text-xs font-mono mr-3">GET</span>
+                                <span class="font-mono text-sm">/api/calendar/*</span>
+                            </div>
+                            <span class="text-xs text-muted-foreground">ICS calendar</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-card border border-border rounded-lg p-6">
+                    <h3 class="font-semibold mb-4 flex items-center">
+                        <i class="fas fa-desktop text-cyan-400 mr-2"></i>
+                        Web Pages
+                    </h3>
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between p-3 bg-muted rounded">
+                            <div class="flex items-center">
+                                <i class="fas fa-home text-primary mr-3"></i>
+                                <span class="font-mono text-sm">/</span>
+                            </div>
+                            <span class="text-xs text-muted-foreground">Home (Product)</span>
+                        </div>
+                        <div class="flex items-center justify-between p-3 bg-muted rounded">
+                            <div class="flex items-center">
+                                <i class="fas fa-user-plus text-blue-400 mr-3"></i>
+                                <span class="font-mono text-sm">/setup/:token</span>
+                            </div>
+                            <span class="text-xs text-muted-foreground">Onboarding</span>
+                        </div>
+                        <div class="flex items-center justify-between p-3 bg-muted rounded">
+                            <div class="flex items-center">
+                                <i class="fas fa-chart-line text-purple-400 mr-3"></i>
+                                <span class="font-mono text-sm">/agent</span>
+                            </div>
+                            <span class="text-xs text-muted-foreground">Dashboard</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <!-- @END_COMPONENT: API Endpoints -->
+
+        <!-- @COMPONENT: Development Commands -->
+        <section class="mb-12">
+            <h2 class="text-2xl font-bold mb-6 flex items-center">
+                <i class="fas fa-terminal text-primary mr-3"></i>
+                Development Commands
+            </h2>
+            
+            <div class="grid md:grid-cols-3 gap-4">
+                <div class="bg-card border border-border rounded-lg p-4">
+                    <h3 class="font-semibold mb-3 text-primary">Development</h3>
+                    <div class="space-y-2">
+                        <div class="bg-muted rounded p-2 font-mono text-sm">yarn dev</div>
+                        <p class="text-xs text-muted-foreground">Starts both server and web apps concurrently</p>
+                    </div>
+                </div>
+                
+                <div class="bg-card border border-border rounded-lg p-4">
+                    <h3 class="font-semibold mb-3 text-blue-400">Build</h3>
+                    <div class="space-y-2">
+                        <div class="bg-muted rounded p-2 font-mono text-sm">yarn build</div>
+                        <p class="text-xs text-muted-foreground">Builds both apps for production</p>
+                    </div>
+                </div>
+                
+                <div class="bg-card border border-border rounded-lg p-4">
+                    <h3 class="font-semibold mb-3 text-green-400">Production</h3>
+                    <div class="space-y-2">
+                        <div class="bg-muted rounded p-2 font-mono text-sm">yarn start</div>
+                        <p class="text-xs text-muted-foreground">Runs the built server application</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <!-- @END_COMPONENT: Development Commands -->
+
+        <!-- @COMPONENT: Deployment -->
+        <section class="mb-12">
+            <h2 class="text-2xl font-bold mb-6 flex items-center">
+                <i class="fas fa-rocket text-primary mr-3"></i>
+                Deployment Configuration
+            </h2>
+            
+            <div class="bg-card border border-border rounded-lg p-6">
+                <div class="grid lg:grid-cols-2 gap-6">
+                    <div>
+                        <h3 class="font-semibold mb-4 flex items-center">
+                            <i class="fas fa-cloud text-blue-400 mr-2"></i>
+                            Replit Configuration
+                        </h3>
+                        <div class="bg-muted rounded p-4">
+                            <h4 class="text-sm font-medium mb-2">.replit</h4>
+                            <pre class="text-xs font-mono"><code>run = "yarn start"
+entrypoint = "packages/server/src/index.ts"
+
+[deployment]
+run = ["yarn", "build"]
+deploymentTarget = "cloudrun"</code></pre>
+                        </div>
+                    </div>
+                    
+                    <div>
+                        <h3 class="font-semibold mb-4 flex items-center">
+                            <i class="fas fa-list text-purple-400 mr-2"></i>
+                            Environment Variables
+                        </h3>
+                        <div class="space-y-2 text-sm">
+                            <div class="flex justify-between p-2 bg-muted rounded">
+                                <span class="font-mono">DATABASE_URL</span>
+                                <span class="text-muted-foreground">PostgreSQL connection</span>
+                            </div>
+                            <div class="flex justify-between p-2 bg-muted rounded">
+                                <span class="font-mono">PORT</span>
+                                <span class="text-muted-foreground">Server port (default: 3000)</span>
+                            </div>
+                            <div class="flex justify-between p-2 bg-muted rounded">
+                                <span class="font-mono">NODE_ENV</span>
+                                <span class="text-muted-foreground">Environment mode</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <!-- @END_COMPONENT: Deployment -->
+
+        <!-- @COMPONENT: Getting Started -->
+        <section class="mb-12">
+            <h2 class="text-2xl font-bold mb-6 flex items-center">
+                <i class="fas fa-play text-primary mr-3"></i>
+                Getting Started
+            </h2>
+            
+            <div class="bg-primary/5 border border-primary/20 rounded-lg p-6">
+                <div class="grid lg:grid-cols-2 gap-6">
+                    <div>
+                        <h3 class="font-semibold mb-4">Setup Instructions</h3>
+                        <ol class="space-y-3 text-sm">
+                            <li class="flex items-start">
+                                <span class="w-6 h-6 bg-primary text-primary-foreground rounded-full flex items-center justify-center text-xs font-bold mr-3 mt-0.5">1</span>
+                                <div>
+                                    <div class="font-medium">Clone and install dependencies</div>
+                                    <div class="bg-background/50 rounded p-2 mt-1 font-mono text-xs">git clone &lt;repo&gt; && cd project && yarn install</div>
+                                </div>
+                            </li>
+                            <li class="flex items-start">
+                                <span class="w-6 h-6 bg-primary text-primary-foreground rounded-full flex items-center justify-center text-xs font-bold mr-3 mt-0.5">2</span>
+                                <div>
+                                    <div class="font-medium">Configure environment variables</div>
+                                    <div class="bg-background/50 rounded p-2 mt-1 font-mono text-xs">cp .env.example .env</div>
+                                </div>
+                            </li>
+                            <li class="flex items-start">
+                                <span class="w-6 h-6 bg-primary text-primary-foreground rounded-full flex items-center justify-center text-xs font-bold mr-3 mt-0.5">3</span>
+                                <div>
+                                    <div class="font-medium">Start development server</div>
+                                    <div class="bg-background/50 rounded p-2 mt-1 font-mono text-xs">yarn dev</div>
+                                </div>
+                            </li>
+                        </ol>
+                    </div>
+                    
+                    <div>
+                        <h3 class="font-semibold mb-4">Development URLs</h3>
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between p-3 bg-background/50 rounded">
+                                <span class="text-sm">Server API</span>
+                                <span class="font-mono text-sm text-primary">http://localhost:3001</span>
+                            </div>
+                            <div class="flex items-center justify-between p-3 bg-background/50 rounded">
+                                <span class="text-sm">Web Application</span>
+                                <span class="font-mono text-sm text-primary">http://localhost:5173</span>
+                            </div>
+                            <div class="flex items-center justify-between p-3 bg-background/50 rounded">
+                                <span class="text-sm">Health Check</span>
+                                <span class="font-mono text-sm text-primary">http://localhost:3001/health</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <!-- @END_COMPONENT: Getting Started -->
+
+    </main>
+
+    <!-- @COMPONENT: Footer -->
+    <footer class="border-t border-border bg-card/30 py-8">
+        <div class="container mx-auto px-6">
+            <div class="flex flex-col md:flex-row justify-between items-center">
+                <div class="flex items-center space-x-4 mb-4 md:mb-0">
+                    <div class="w-6 h-6 bg-primary rounded flex items-center justify-center">
+                        <i class="fas fa-code text-primary-foreground text-xs"></i>
+                    </div>
+                    <span class="text-sm text-muted-foreground">Monorepo Project Setup</span>
+                </div>
+                <div class="flex items-center space-x-6 text-sm text-muted-foreground">
+                    <span>TypeScript</span>
+                    <span>•</span>
+                    <span>Yarn Workspaces</span>
+                    <span>•</span>
+                    <span>Production Ready</span>
+                </div>
+            </div>
+        </div>
+    </footer>
+    <!-- @END_COMPONENT: Footer -->
+
+    <script>
+        // TODO: Implement interactive features for development environment
+        // - Code copy-to-clipboard functionality
+        // - Collapsible configuration sections
+        // - Live server status indicators
+        // - Interactive command runner
+        
+        (function() {
+            // Add copy-to-clipboard functionality for code blocks
+            const codeBlocks = document.querySelectorAll('pre code');
+            codeBlocks.forEach(block => {
+                const button = document.createElement('button');
+                button.className = 'absolute top-2 right-2 px-2 py-1 bg-primary text-primary-foreground text-xs rounded opacity-0 hover:opacity-100 transition-opacity';
+                button.innerHTML = '<i class="fas fa-copy"></i>';
+                button.onclick = () => {
+                    navigator.clipboard.writeText(block.textContent);
+                    button.innerHTML = '<i class="fas fa-check"></i>';
+                    setTimeout(() => button.innerHTML = '<i class="fas fa-copy"></i>', 2000);
+                };
+                
+                const wrapper = block.parentElement;
+                wrapper.style.position = 'relative';
+                wrapper.appendChild(button);
+            });
+        })();
+    </script>
+</body>
+</html>
